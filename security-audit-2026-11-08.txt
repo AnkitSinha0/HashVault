@@ -1,0 +1,206 @@
+===============================================================================
+HashVault — Security & Fault Audit
+Date:    2026-11-08
+Branch:  main (HEAD 6fb66ab at audit start)
+Auditor: automated review (Claude Code), on the author's own repo
+Scope:   full codebase re-read + live attack probes against an isolated stack
+===============================================================================
+
+This is a FOLLOW-UP to the 2026-10-19 audit (findings A1–A32, recorded in
+retro.md). It (1) re-verified every finding that was marked fixed on 2026-10-21,
+(2) attacked the fixed upload path from new angles, and (3) ran static/dependency
+scanners. Two NEW findings came out of it: A33 (high, fixed) and A34 (dependency
+/toolchain, partially fixed). No previously-fixed finding regressed.
+
+-------------------------------------------------------------------------------
+1. ENVIRONMENT
+-------------------------------------------------------------------------------
+- Go 1.26.4, Windows 11. Code built and vetted clean.
+- Live probes ran against a THROWAWAY compose project named "hvaudit",
+  bound to loopback only (127.0.0.1:2xxxx) so nothing was exposed on the LAN,
+  separate from the user's own stack. Same images as docker-compose.yml.
+- Postgres/Redis/RabbitMQ/MinIO healthy; API run with a dedicated audit-only
+  .env (throwaway secrets), S3 pointed at the audit MinIO.
+- No production data, no external services, no real credentials touched.
+
+-------------------------------------------------------------------------------
+2. COMMANDS RUN (key ones)
+-------------------------------------------------------------------------------
+Static / hygiene:
+  go build ./...                         -> ok
+  go vet ./...                           -> ok
+  go test ./... -count=1                 -> no test files (A32, still open)
+  gofmt -l .                             -> several files not gofmt'd (minor)
+  go mod verify                          -> all modules verified
+  staticcheck ./...                      -> no findings
+  gosec ./... (JSON)                     -> 0 issues, 0 errors, 40 files
+  govulncheck ./...                      -> 18 reachable vulns (see A34)
+
+Secret / exposure review:
+  git log --all --diff-filter=A --name-only   -> no secret file ever committed
+  git log --all -p | <regex for keys/tokens>  -> no key/token in history
+  .env vs .env.example (values not printed)    -> .env gitignored; JWT secrets
+        in .env are still the PLACEHOLDER values from .env.example (see note)
+  docker compose config                        -> dev stack binds 0.0.0.0, Redis
+        has no password (A11, still open)
+
+Live attack stack:
+  docker compose -p hvaudit -f <loopback compose> up -d   (isolated)
+  go build -o <scratch>/api.exe ./cmd/api  +  run against hvaudit
+  node probes/p1_regress.mjs   -> re-test the 13 fixed findings
+  node probes/p2_presign.mjs   -> attack the presigned PUT (copy-source,
+                                   checksum spoofing, header injection, GET
+                                   tampering)
+
+Fix verification:
+  go get github.com/rabbitmq/amqp091-go@v1.14.0 golang.org/x/net@v0.60.0 \
+         golang.org/x/text@v0.42.0 ; go mod tidy
+  rebuild + re-run both probe scripts against the patched binary
+
+-------------------------------------------------------------------------------
+3. NEW FINDING A33 (HIGH) — cross-tenant file theft via server-side copy  [FIXED]
+-------------------------------------------------------------------------------
+WHAT:
+  The presigned upload PUT signs only Content-Length (+host) and the checksum
+  header. It does NOT forbid other headers. S3/MinIO turns a PutObject into a
+  server-side COPY when the request carries `x-amz-copy-source`. Because real
+  content is stored at the GUESSABLE key `objects/{sha256}`, an attacker who
+  knows only a victim's file hash can:
+    1. init-upload for that hash (gets a presigned PUT to their own staging key),
+    2. PUT it with header `x-amz-copy-source: /hashvault/objects/{hash}` and an
+       empty body — MinIO copies the victim's real bytes into the attacker's
+       staging key,
+    3. confirm — the staged object's SHA-256 now matches (it IS the real
+       content), so verification passes,
+    4. download the victim's file.
+
+  This re-opens the exact confused-deputy theft that A2 (possession-scoped
+  dedup) was meant to close — A2 gated the dedup *skip* path, but this uses the
+  *upload* path, producing the bytes via copy instead of possessing them.
+
+EVIDENCE (pre-fix, 4 header variants, all succeeded):
+  E1  EXPLOIT  copy-source[plain]         PUT=200 confirm=201 read victim bytes=true
+  E1  EXPLOIT  copy-source[+checksum-alg] PUT=200 confirm=201 read victim bytes=true
+  E1  EXPLOIT  copy-source[+replace+alg]  PUT=200 confirm=201 read victim bytes=true
+  E1  EXPLOIT  copy-source[no-slash]      PUT=200 confirm=201 read victim bytes=true
+
+  Related angles tested and already BLOCKED (no action needed):
+  - wrong bytes with a spoofed x-amz-checksum-sha256 header, incl. aws-chunked
+    trailer checksum  -> 400 at PUT, 422 at confirm (store enforces the hash)
+  - x-amz-acl:public-read / x-amz-tagging / x-amz-website-redirect on the PUT
+    -> 400 AccessDenied (not in the signature)
+  - anonymous GET / anonymous bucket list -> 403
+  - presigned GET with tampered response-content-type or key -> 4xx
+
+ROOT CAUSE:
+  The object key is derivable from data the attacker already has (the hash).
+
+FIX (code, verified):
+  The object key is now opaque: `objects/{ HMAC-SHA256(serverSecret, checksum) }`
+  instead of `objects/{checksum}`. A client that knows only a hash can no longer
+  name another user's object, so `x-amz-copy-source: objects/{hash}` points at a
+  key that does not exist. The key is still deterministic (identical content ->
+  one object, dedup intact). New required secret: S3_KEY_SECRET.
+  Files: internal/services/file_service.go (contentKey -> method, HMAC),
+         internal/config/config.go (S3.KeySecret + validate),
+         cmd/api/main.go (pass secret), .env / .env.example (S3_KEY_SECRET).
+
+EVIDENCE (post-fix):
+  E1  blocked  copy-source[plain]         PUT=404 NoSuchKey confirm=422  (n/a)
+  E1  blocked  copy-source[+checksum-alg] PUT=404 NoSuchKey confirm=422  (n/a)
+  E1  blocked  copy-source[+replace+alg]  PUT=404 NoSuchKey confirm=422  (n/a)
+  E1  blocked  copy-source[no-slash]      PUT=404 NoSuchKey confirm=422  (n/a)
+  All 13 previously-fixed findings still HOLD after the change (0 regressions).
+
+RESIDUAL / DEFENCE IN DEPTH (recommended, not yet done):
+  The deeper fix is to presign uploads with a DOWN-SCOPED storage credential
+  that has PutObject on staging/* but NO GetObject on objects/* — then a copy
+  fails even if a key is guessed. The HMAC key closes the known vector; the
+  scoped credential would close the class. Record as a Phase 11/infra task.
+  Also: existing objects stored at the old objects/{hash} keys are orphaned by
+  this change (fine for the ephemeral dev MinIO; note for any real data).
+
+-------------------------------------------------------------------------------
+4. NEW FINDING A34 (MEDIUM) — known-vulnerable deps & toolchain   [PARTIAL FIX]
+-------------------------------------------------------------------------------
+govulncheck reported 18 reachable advisories. Split:
+
+  FIXED by dependency bumps (done):
+    github.com/rabbitmq/amqp091-go  1.12.0 -> 1.14.0
+        clears the amqp091 DoS/desync/overflow set (GO-2026-6700, 6503, 6502,
+        6500, 6498, 6496 …) reachable via queue.NewConnection/Publish/Qos.
+    golang.org/x/net   0.56.0 -> 0.60.0   (HTTP/2 crash/DoS set: 6617,6612,6611,6610,6603)
+    golang.org/x/text  0.40.0 -> 0.42.0   (precis panic GO-2026-6629)
+    -> go build / vet / staticcheck still clean after the bump.
+
+  STILL OPEN — require a Go toolchain upgrade to 1.26.10 (they are stdlib CVEs
+  in net/http, crypto/tls, crypto/x509, mime/multipart; cannot be fixed by
+  module bumps):
+    GO-2026-6809 (x509 intermediate distrust), 6617/6613/6612/6611/6610/6605/
+    6603 (net/http HTTP/1+2 desync/DoS), 6608 (mime/multipart), 6607 (crypto/tls),
+    and the older 6218/6090/6089/6088/5972/5856/5026 set.
+  ACTION: bump the Go toolchain (go 1.26.10+) and rebuild; add govulncheck to CI
+  (Phase 10) so this is caught automatically.
+
+-------------------------------------------------------------------------------
+5. RE-VERIFICATION OF THE 2026-10-21 FIXES (all HOLD)
+-------------------------------------------------------------------------------
+  A1  HOLDS  poison: wrong bytes+header PUT=400; no-header upload confirm=422; victim intact
+  A2  HOLDS  hash-only confirm=422
+  A3  HOLDS  delete=204; 0 object rows after; re-upload downloads fine
+  A4  HOLDS  confirm with nothing uploaded=422
+  A5  HOLDS  4096 bytes on a URL signed for 10 => 403 SignatureDoesNotMatch
+  A6  HOLDS  lying-size confirm charged real size; used_storage back to 0
+  A7  HOLDS  30 racing confirms, limit 1000: 10x201 / 20x422; used=1000 (never over)
+  A8  HOLDS  size 2^53-1 => 400; negative => 400
+  A10 HOLDS  served application/octet-stream + attachment, even for HTML bytes
+  A14 HOLDS  40 concurrent first confirms: 40x201, 1 object row, ref_count=40
+  A15 HOLDS  40 racing deletes: 40x204, 0 rows left (no double-purge)
+  A16 HOLDS  init on another user's hash => deduplicated:false
+  A17 HOLDS  uppercase hash dedups for its owner; 0x-prefixed => 400
+
+-------------------------------------------------------------------------------
+6. CONFIRMED STILL-OPEN (from 2026-10-19, unchanged — see retro.md index)
+-------------------------------------------------------------------------------
+  A9  refresh-token GET+DEL race (use GETDEL)         A22 Google profile status ignored
+  A11 dev compose exposed, Redis no password          A23 no "list my files" endpoint
+  A12 OAuth links by unverified email                 A24 presigned URLs use internal S3 host
+  A13 OAuth state not browser-bound                    A25 placeholder secrets accepted *
+  A18 folder delete doesn't cascade                    A26 500s/requests not logged
+  A19 logout fails open                                A27 no body limit; all proxies trusted
+  A20 login timing / signup race / 72-byte pw / email  A29 dev SQL log prints password hashes
+      case                                             A30 unpinned images
+  A21 worker/publisher never reconnect                 A31 share-link repo not user-scoped
+                                                       A32 no automated tests
+
+  * NOTE on A25: the JWT_ACCESS_SECRET / JWT_REFRESH_SECRET in the local .env are
+    still the literal placeholder strings shipped in .env.example (confirmed by
+    comparison; values not printed). For a dev box this is only a reminder, but
+    rotate them to real 64-char random values before anything is ever deployed,
+    and keep .env out of git (it is correctly gitignored).
+
+MINOR / HYGIENE (not security, noted for completeness):
+  - gofmt -l flags ~9 files (teaching comments + alignment); cosmetic.
+  - go.mod/go.sum and several sources are CRLF in the working tree; git will
+    normalise on commit.
+
+-------------------------------------------------------------------------------
+7. WHERE THESE ARE RECORDED (per CLAUDE.md)
+-------------------------------------------------------------------------------
+  retro.md      -> A33 under Phase 4b; A33/A34 added to the master index + a
+                   dated "Follow-up fault audit (2026-11-08)" section.
+  Decisions.md  -> opaque-object-key decision; dependency-bump decision.
+  CLAUDE.md     -> Phase 4e status note (A33 fixed, A34 partial) + S3_KEY_SECRET
+                   added to the required env vars.
+
+-------------------------------------------------------------------------------
+8. RECOMMENDED NEXT ACTIONS (priority order)
+-------------------------------------------------------------------------------
+  1. Commit the A33 fix + dep bumps (code currently uncommitted).
+  2. Upgrade the Go toolchain to 1.26.10 to clear the stdlib CVEs (A34).
+  3. Lock down the dev compose: loopback binds + Redis password (A11), and
+     down-scope the storage credential used for presigning (A33 defence-in-depth).
+  4. Write the Phase 4e tests (A32); add a TestCrossTenantCopySource case so A33
+     can never silently come back.
+  5. Fix the refresh GETDEL race (A9) and logout-fails-open (A19).
+===============================================================================
