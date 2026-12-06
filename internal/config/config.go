@@ -50,6 +50,7 @@ type S3Config struct {
 	Bucket          string
 	Region          string
 	UseSSL          bool
+	KeySecret       string
 }
 
 type RabbitMQConfig struct {
@@ -73,10 +74,8 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("reading config.yaml: %w", err)
 	}
 
-
 	viper.AutomaticEnv()
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-
 
 	cfg := &Config{
 		Server: ServerConfig{
@@ -107,6 +106,7 @@ func Load() (*Config, error) {
 			Bucket:          viper.GetString("s3.bucket"),
 			Region:          viper.GetString("s3.region"),
 			UseSSL:          viper.GetBool("s3.use_ssl"),
+			KeySecret:       viper.GetString("s3.key_secret"),
 		},
 		RabbitMQ: RabbitMQConfig{
 			URL: viper.GetString("rabbitmq.url"),
@@ -134,6 +134,9 @@ func validate(cfg *Config) error {
 	}
 	if cfg.JWT.RefreshSecret == "" {
 		return fmt.Errorf("JWT_REFRESH_SECRET is required")
+	}
+	if cfg.S3.KeySecret == "" {
+		return fmt.Errorf("S3_KEY_SECRET is required (derives the opaque object key)")
 	}
 	return nil
 }
