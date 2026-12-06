@@ -273,9 +273,9 @@
 | A31 | Share-link repo not user-scoped | 1 | code | ⏳ (before 5) |
 | A32 | No automated tests | — | — | ⏳ (4e) |
 | A33 | Cross-tenant copy via `x-amz-copy-source` on the presigned PUT | 4b | run | ✅ opaque HMAC object key (2026-11-08) |
-| A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ◐ deps bumped; stdlib CVEs need Go 1.26.10 (2026-11-08) |
+| A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ✅ deps bumped (2026-11-08); toolchain go1.26.11 + quic-go v0.59.1, govulncheck 0 reachable (2026-12-07) |
 
-**Totals:** 15 fixed, 1 partial (A34), 18 open (A1–A34).
+**Totals:** 16 fixed, 18 open (A1–A34).
 
 ## Follow-up fault audit (2026-11-08)
 
@@ -296,3 +296,11 @@ a git-history secret scan (nothing committed), and two Node probe scripts.
   placeholders (values not printed). Rotate before any deployment.
 
 Full log: `security-audit-2026-11-08.txt` at the repo root.
+
+**A34 closed (2026-12-07).** Pinned `toolchain go1.26.11` in `go.mod` (the go command
+fetches it automatically with `GOTOOLCHAIN=auto`). Going to 1.26.10 as the audit planned
+was not enough: by now govulncheck also flagged GO-2026-6859 (net/http HTTP/1 server crash,
+MaxBytesReader header race, fixed in 1.26.11) and GO-2026-5676 (quic-go QPACK memory
+exhaustion, reachable through amqp091, fixed in quic-go v0.59.1). After both bumps:
+`go build`/`go vet` clean, govulncheck "Your code is affected by 0 vulnerabilities"
+(3 unreachable module advisories remain). The Phase 10 Dockerfile builder image must use Go 1.26.11+.
