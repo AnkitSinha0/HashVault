@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/AnkitSinha0/HashVault/internal/dto"
@@ -25,19 +27,27 @@ type AuthService interface {
 	Logout(ctx context.Context, rawRefreshToken string) error
 }
 
+// EventPublisher sends fire-and-forget events. *queue.Publisher satisfies it;
+// tests pass a no-op instead of a RabbitMQ connection.
+type EventPublisher interface {
+	Publish(ctx context.Context, routingKey string, payload any)
+}
+
 type authService struct {
 	users     repositories.UserRepository
 	redis     *redis.Client
 	jwt       *appjwt.Manager
-	publisher *queue.Publisher
+	publisher EventPublisher
 }
 
 func NewAuthService(
 	users repositories.UserRepository,
 	redis *redis.Client,
 	jwt *appjwt.Manager,
-	publisher *queue.Publisher,
+	publisher EventPublisher,
 ) AuthService {
+	dummyHash() // pay for it at startup, not in the first login
+
 	return &authService{
 		users:     users,
 		redis:     redis,
@@ -47,8 +57,15 @@ func NewAuthService(
 }
 
 func (s *authService) Register(ctx context.Context, req *dto.RegisterRequest) (*dto.AuthResponse, error) {
+	// Bytes, not characters: "é" is one character and two bytes. bcrypt would
+	// refuse anything longer, and older versions silently ignored the rest.
+	if len(req.Password) > maxPasswordBytes {
+		return nil, ErrPasswordTooLong
+	}
+	email := normalizeEmail(req.Email)
+
 	// Check email uniqueness before hashing — avoids bcrypt cost on duplicates.
-	if _, err := s.users.FindByEmail(ctx, req.Email); !errors.Is(err, repositories.ErrNotFound) {
+	if _, err := s.users.FindByEmail(ctx, email); !errors.Is(err, repositories.ErrNotFound) {
 		if err == nil {
 			return nil, ErrEmailTaken
 		}
@@ -62,10 +79,15 @@ func (s *authService) Register(ctx context.Context, req *dto.RegisterRequest) (*
 
 	user := &models.User{
 		Name:         req.Name,
-		Email:        req.Email,
+		Email:        email,
 		PasswordHash: string(hash),
 	}
+	// The check above is only the cheap path. Two signups for one address can
+	// both pass it; the unique index decides, and the loser gets 409, not 500.
 	if err := s.users.Create(ctx, user); err != nil {
+		if errors.Is(err, repositories.ErrDuplicate) {
+			return nil, ErrEmailTaken
+		}
 		return nil, fmt.Errorf("creating user: %w", err)
 	}
 
@@ -85,15 +107,19 @@ func (s *authService) Register(ctx context.Context, req *dto.RegisterRequest) (*
 }
 
 func (s *authService) Login(ctx context.Context, req *dto.LoginRequest) (*dto.AuthResponse, error) {
-	user, err := s.users.FindByEmail(ctx, req.Email)
-	if errors.Is(err, repositories.ErrNotFound) {
-		return nil, ErrInvalidCredentials
-	}
-	if err != nil {
+	user, err := s.users.FindByEmail(ctx, normalizeEmail(req.Email))
+	if err != nil && !errors.Is(err, repositories.ErrNotFound) {
 		return nil, fmt.Errorf("finding user: %w", err)
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+	// Every refusal costs one bcrypt comparison, so the response time doesn't
+	// tell an unknown address, a Google-only account and a wrong password apart.
+	hash := dummyHash()
+	if err == nil && user.PasswordHash != "" {
+		hash = []byte(user.PasswordHash)
+	}
+	match := bcrypt.CompareHashAndPassword(hash, []byte(req.Password)) == nil
+	if err != nil || user.PasswordHash == "" || len(req.Password) > maxPasswordBytes || !match {
 		return nil, ErrInvalidCredentials
 	}
 
@@ -164,6 +190,26 @@ func (s *authService) issueTokenPair(ctx context.Context, user *models.User) (*d
 			UsedStorage:  user.UsedStorage,
 		},
 	}, nil
+}
+
+// maxPasswordBytes is the most bcrypt reads.
+const maxPasswordBytes = 72
+
+// dummyHash is compared against when there is no real hash to check, so a
+// refusal takes as long as a wrong password. Made once, at the same cost.
+var dummyHash = sync.OnceValue(func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("no account has this password"), bcrypt.DefaultCost)
+	if err != nil {
+		panic(err)
+	}
+	return h
+})
+
+// normalizeEmail makes Alice@Example.com and alice@example.com one account.
+// Strictly the part before @ may be case-sensitive, but no real provider
+// treats it so, and two accounts for one mailbox are worse.
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
 }
 
 // refreshKey hashes the raw token so the plaintext is never stored in Redis.

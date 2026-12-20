@@ -29,13 +29,17 @@ func NewUserRepository(db *gorm.DB) UserRepository {
 	return &userRepo{db: db}
 }
 
+// Create returns ErrDuplicate when the email is already taken, including by
+// a concurrent signup that committed first.
 func (r *userRepo) Create(ctx context.Context, user *models.User) error {
-	return dbFromContext(ctx, r.db).WithContext(ctx).Create(user).Error
+	return translate(dbFromContext(ctx, r.db).WithContext(ctx).Create(user).Error)
 }
 
+// lower(email) matches the idx_users_email_lower index, so the lookup and the
+// uniqueness rule agree even on rows stored before emails were lowercased.
 func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User, error) {
 	var user models.User
-	err := dbFromContext(ctx, r.db).WithContext(ctx).Where("email = ?", email).First(&user).Error
+	err := dbFromContext(ctx, r.db).WithContext(ctx).Where("lower(email) = lower(?)", email).First(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}

@@ -51,11 +51,21 @@ func NewPostgresDB(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 }
 
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(
 		&models.User{},
 		&models.Folder{},
 		&models.StorageObject{},
 		&models.File{},
 		&models.ShareLink{},
-	)
+	); err != nil {
+		return err
+	}
+	// GORM tags can't express an index on an expression. New emails are stored
+	// lowercased, but this also covers rows written before that, and makes the
+	// database, not a racy check in the service, the judge of "taken". It fails
+	// if two existing users differ only in case; merge or rename one first.
+	if err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email))`).Error; err != nil {
+		return fmt.Errorf("creating idx_users_email_lower (two users whose emails differ only in case?): %w", err)
+	}
+	return nil
 }

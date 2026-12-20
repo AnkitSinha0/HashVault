@@ -27,6 +27,8 @@ func respondServiceError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, services.ErrEmailTaken):
 		respondError(c, http.StatusConflict, err.Error())
+	case errors.Is(err, services.ErrPasswordTooLong):
+		respondError(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, services.ErrInvalidCredentials):
 		respondError(c, http.StatusUnauthorized, err.Error())
 	case errors.Is(err, services.ErrInvalidToken):

@@ -4,6 +4,8 @@ import "errors"
 
 var (
 	ErrEmailTaken         = errors.New("email already registered")
+	// ErrPasswordTooLong: bcrypt reads only the first 72 bytes of a password.
+	ErrPasswordTooLong    = errors.New("password must be at most 72 bytes")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrInvalidToken       = errors.New("invalid or expired token")
 	ErrStorageExceeded    = errors.New("storage quota exceeded")
