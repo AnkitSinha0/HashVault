@@ -161,6 +161,21 @@ Why: The bugs worth testing here are SQL and Redis semantics (`GETDEL`, row lock
 Alternative considered: a shared dev database via an env var (ForgeOps' `TEST_DATABASE_DSN`) — faster, but tests then depend on what's in a long-lived database. miniredis — doesn't implement every command the same way and can't be stopped like a real outage.
 Would flip if: the suite gets slow enough to matter; then share one container across packages, or run packages in parallel.
 
+## [2026-12-21] Every failed login pays for one bcrypt comparison
+Why: An unknown email answered in ~1 ms and a wrong password in ~110 ms, so response time told anyone which addresses have accounts (retro A20). Login now compares against a dummy hash, made once at startup at the same cost, whenever there's no real hash to check (unknown email, Google-only account, over-long password). Measured after: 128 ms both ways.
+Alternative considered: a constant response delay — hides the gap only if it's longer than the slowest real check, and wastes that time on every success too. Rate limiting (Phase 7) — slows enumeration down but doesn't remove the signal.
+Would flip if: the hash cost changes per user (then the dummy must match the user's cost, or be re-made when the default changes).
+
+## [2026-12-21] The RabbitMQ connection is supervised, and events published while it's down are dropped
+Why: After a broker restart the publisher and consumer stayed dead until the API restarted, and `/health` still said ok (retro A21). `queue.Broker` watches `NotifyClose`, redials with capped backoff and redeclares the exchange, queue and consumer; `/ready` reports the broker. Publishing stays fire-and-forget, so a welcome email sent during the gap is lost, as it was before.
+Alternative considered: a transactional outbox (write the event in the same database transaction, a relay publishes it) — never loses an event, but adds a table, a relay and duplicate handling; worth it once emails matter (Phase 6). Blocking registration until the broker is back — makes the email path a hard dependency of signup, which the 2026-06-27 decision rejected.
+Would flip if: an event must not be lost (OTP, billing). Then the outbox.
+
+## [2026-12-21] Files are listed with keyset pagination on (file_name, id)
+Why: There was no way to list files (retro A23). `GET /files` returns pages ordered by name, continuing after the last `(file_name, id)` of the previous page, with an opaque cursor. Unlike `OFFSET`, a file added or deleted between pages can't make the next page skip or repeat one, and deep pages cost the same as the first. The ID breaks ties between same-named files.
+Alternative considered: `LIMIT/OFFSET` — simpler, but shifts under concurrent changes and scans every skipped row. Returning everything — unbounded responses.
+Would flip if: clients need to jump to page N (then offsets, accepting the drift), or sort by something without a unique tiebreaker.
+
 ## [2026-11-08] Object keys are opaque — HMAC(S3_KEY_SECRET, checksum), not the checksum itself
 Why: The presigned upload PUT can’t forbid headers it does not sign, so a client could add `x-amz-copy-source: /hashvault/objects/{hash}` and make the store server-side-copy another user’s bytes into its own staging key, then confirm (the SHA-256 matches, because it is the real content) and download them (retro A33 — the A2 theft through the upload path). The bytes lived at a key the attacker could compute from the hash. Now the object key is `objects/{HMAC-SHA256(S3_KEY_SECRET, checksum)}`: a client that knows only a hash can’t name the object, so the copy source does not exist. Still deterministic, so identical content shares one object and dedup is unchanged.
 Alternative considered: presign with a down-scoped storage credential (PutObject on `staging/*`, no GetObject on `objects/*`) so a copy fails even if a key is guessed — the stronger, class-level fix, but it needs a separate MinIO/IAM service account and policy (infra). Server-side re-hashing at confirm — doesn’t help, the copied bytes are the real content and hash correctly. A random per-object key stored in the DB — equivalent, but loses content-addressing.
