@@ -1,6 +1,10 @@
 server:
   port: "8080"
   env: "development"
+  # Reverse proxies whose X-Forwarded-For is believed (IPs or CIDRs). Empty
+  # trusts none, so a client cannot choose its own IP. Env: SERVER_TRUSTED_PROXIES
+  # as a comma-separated list.
+  trusted_proxies: []
 
 database:
   max_open_conns: 25

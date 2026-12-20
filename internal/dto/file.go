@@ -48,6 +48,13 @@ type FileResponse struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
+// FileListResponse is one page of files. NextCursor is empty on the last
+// page; otherwise pass it back as ?cursor= for the next one.
+type FileListResponse struct {
+	Files      []FileResponse `json:"files"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
 type DownloadResponse struct {
 	DownloadURL string `json:"download_url"`
 }

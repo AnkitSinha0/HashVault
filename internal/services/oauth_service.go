@@ -99,6 +99,7 @@ func (s *oauthService) GoogleCallback(ctx context.Context, code, state string) (
 	}
 
 	// Find existing user or create one (upsert pattern for OAuth).
+	profile.Email = normalizeEmail(profile.Email)
 	user, err := s.users.FindByEmail(ctx, profile.Email)
 	if err == nil && user.PasswordHash != "" {
 		// Registration doesn't verify addresses, so whoever set this password

@@ -1,8 +1,11 @@
 # Ports are published on 127.0.0.1 only. These services use well-known dev
 # credentials, so they must not be reachable from the network.
+#
+# Every image is pinned to an exact version (or a digest when the image has no
+# version tags), so a rebuild can't silently change what runs (A30).
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.14-alpine
     environment:
       POSTGRES_USER: hashvault
       POSTGRES_PASSWORD: hashvault
@@ -18,7 +21,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.9-alpine
     ports:
       - "127.0.0.1:6379:6379"
     # Write access to Redis is account takeover: a planted refresh_token:* key is
@@ -35,7 +38,7 @@ services:
       retries: 5
 
   rabbitmq:
-    image: rabbitmq:3.13-management-alpine
+    image: rabbitmq:3.13.7-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: hashvault
       RABBITMQ_DEFAULT_PASS: hashvault
@@ -51,7 +54,8 @@ services:
       retries: 5
 
   redisinsight:
-    image: redis/redisinsight:latest
+    # No version tags worth trusting: pinned by digest (the build used 2026-12-21).
+    image: redis/redisinsight@sha256:5a3015f1e220c8e3ffe9c4cab0677e118880a885ca584244fcc8c90a74b0e13f
     ports:
       - "127.0.0.1:5540:5540"
     volumes:
@@ -60,7 +64,10 @@ services:
       - redis
 
   minio:
-    image: minio/minio:latest
+    # MinIO stopped publishing official community images in late 2025, so
+    # minio/minio can no longer be pulled. pgsty/minio rebuilds the same
+    # source; same release as ForgeOps.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: hashvault
@@ -71,7 +78,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "mc", "ready", "local"]
       interval: 10s
       timeout: 5s
       retries: 5

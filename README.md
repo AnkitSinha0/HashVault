@@ -213,12 +213,14 @@ All routes are under `/api/v1`. Success bodies are `{"data": …}` and errors ar
 | `GET` | `/folders` | yes | list root folders | `200` |
 | `GET` | `/folders/:id` | yes | list a folder's children | `200` |
 | `PATCH` | `/folders/:id` | yes | rename | `200` |
-| `DELETE` | `/folders/:id` | yes | soft-delete | `204` |
+| `DELETE` | `/folders/:id` | yes | delete the folder, its subfolders and their files | `204` |
+| `GET` | `/files?folder_id=&limit=&cursor=` | yes | one page of a folder's files (no `folder_id` = root); pass `next_cursor` back for the next | `200` |
 | `POST` | `/files/init-upload` | yes | quota + dedup check → presigned `PUT` (or `deduplicated: true`) | `200` |
 | `POST` | `/files/confirm` | yes | record the file, link or create the storage object | `201` |
 | `GET` | `/files/:id/download` | yes | presigned `GET` URL | `200` |
 | `DELETE` | `/files/:id` | yes | soft-delete, `ref_count − 1`, purge at 0 | `204` |
 | `GET` | `/health` | | liveness | `200` |
+| `GET` | `/ready` | | readiness: Postgres, Redis, RabbitMQ | `200` / `503` |
 
 Error mapping is centralised in `respondServiceError`: email taken → `409`, bad credentials/token → `401`, quota exceeded → `422`, not found *or not yours* → `404`, validation → `400`.
 
@@ -236,8 +238,10 @@ Non-secret settings live in [`config.yaml`](config.yaml). Secrets come from the 
 | `S3_KEY_SECRET` | HMAC key that makes object keys unguessable (**required**, same rules) | `openssl rand -hex 32` |
 | `RABBITMQ_URL` | AMQP URL incl. credentials | `amqp://hashvault:hashvault@localhost:5672/` |
 | `S3_ENDPOINT` | MinIO URL; leave empty for AWS S3 | `http://localhost:9000` |
+| `S3_PUBLIC_ENDPOINT` | the store's address as clients see it, when it differs (e.g. the API runs in Docker); presigned URLs are signed for it | same as `S3_ENDPOINT` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | object storage credentials | `hashvault` / `hashvault123` |
 | `OAUTH_GOOGLE_CLIENT_ID` / `_SECRET` | Google sign-in (optional) | – |
+| `SERVER_TRUSTED_PROXIES` | reverse proxies whose `X-Forwarded-For` is believed (comma-separated IPs/CIDRs); empty trusts none | empty |
 | `SERVER_PORT`, `SERVER_ENV` | listen port; `production` = JSON logs + Gin release mode | `8080`, `development` |
 
 TTLs (`jwt.access_ttl` = 15 min, `jwt.refresh_ttl` = 7 days), pool sizes and the bucket name are in `config.yaml`.
@@ -301,20 +305,11 @@ The full log, with alternatives and *"would flip if"* conditions, is in [`Decisi
 | 11 | AWS (ECS Fargate) with Terraform | planned |
 | 13 | Content-defined chunking (Rabin fingerprints) for sub-file dedup | planned |
 
-### Known issues (being fixed in phase 4e)
+### Security fixes
 
-Found through code review and reproduced against the running system. Details, with real output, are in [`retro.md`](retro.md).
+Every finding of the 2026-10-19 fault audit and its follow-ups (37 in all) is fixed. **[`security/`](security/README.md)** has one page per finding: the flaw, how it was found, the fix, and how the fix was proven. Highlights: dedup that trusted the client's hash, a server-side copy that could read another user's file, refresh tokens that worked more than once, Google sign-in that could take over an account, and folder deletes that left files downloadable.
 
-**Fixed on 2026-10-21:**
-- **Dedup trusted the client.** Knowing a SHA-256 was enough to download a file, anyone could plant different bytes under a popular file's hash, and confirm never checked that an upload happened or how big it was. Uploads now go to a per-user staging key. The store verifies the SHA-256, and the signed URL fixes the size. Confirm checks the store's record before moving the bytes under `objects/{sha256}`, and only a file's owner may skip the upload.
-- **Deleting the last copy broke that content for everyone.** The S3 bytes were deleted, the row delete failed on a foreign key, and later uploads were linked to the dead row. Delete is now one transaction that removes the bytes last.
-- **Check-then-act races** in confirm, delete and the quota check. These now use `INSERT … ON CONFLICT … RETURNING`, `UPDATE … RETURNING ref_count`, and a conditional quota `UPDATE`.
-
-**Still open:**
-- **Refresh rotation is `GET` + `DEL`.** Concurrent refreshes with one token can each succeed. The fix is `GETDEL`.
-- **Deleting a folder doesn't touch its contents.** Files inside stay downloadable and count against quota.
-- **Google sign-in links accounts by email** without checking that Google verified the email.
-- **No automated tests yet.** Phase 4e adds integration tests against real Postgres and Redis (testcontainers), starting with the concurrency cases above.
+Still owed as defence in depth: an upload credential that can only write `staging/`, and an outbox so events sent while RabbitMQ is down aren't lost.
 
 ---
 

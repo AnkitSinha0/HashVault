@@ -21,6 +21,9 @@ type Config struct {
 type ServerConfig struct {
 	Port string
 	Env  string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For is believed.
+	// Empty (the default) trusts none.
+	TrustedProxies []string
 }
 
 type DatabaseConfig struct {
@@ -43,7 +46,10 @@ type JWTConfig struct {
 }
 
 type S3Config struct {
-	Endpoint        string
+	Endpoint string
+	// PublicEndpoint is the store's address as clients see it, used only to
+	// sign upload and download URLs. Empty means the same as Endpoint.
+	PublicEndpoint  string
 	AccessKeyID     string
 	SecretAccessKey string
 	Bucket          string
@@ -77,8 +83,9 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Server: ServerConfig{
-			Port: viper.GetString("server.port"),
-			Env:  viper.GetString("server.env"),
+			Port:           viper.GetString("server.port"),
+			Env:            viper.GetString("server.env"),
+			TrustedProxies: splitList(viper.GetStringSlice("server.trusted_proxies")),
 		},
 		Database: DatabaseConfig{
 			DSN:             viper.GetString("database.dsn"),
@@ -98,6 +105,7 @@ func Load() (*Config, error) {
 		},
 		S3: S3Config{
 			Endpoint:        viper.GetString("s3.endpoint"),
+			PublicEndpoint:  viper.GetString("s3.public_endpoint"),
 			AccessKeyID:     viper.GetString("s3.access_key_id"),
 			SecretAccessKey: viper.GetString("s3.secret_access_key"),
 			Bucket:          viper.GetString("s3.bucket"),
@@ -129,6 +137,16 @@ func validate(cfg *Config) error {
 		return err
 	}
 	return checkSecret("S3_KEY_SECRET", cfg.S3.KeySecret)
+}
+
+// splitList accepts a yaml list or an env var such as
+// SERVER_TRUSTED_PROXIES="10.0.0.0/8,192.168.1.10" (commas or spaces).
+func splitList(items []string) []string {
+	var out []string
+	for _, item := range items {
+		out = append(out, strings.FieldsFunc(item, func(r rune) bool { return r == ',' || r == ' ' })...)
+	}
+	return out
 }
 
 // minSecretLen is 32 because both secrets key HMAC-SHA256, whose output is 32

@@ -2,6 +2,9 @@ package database
 
 import (
 	"fmt"
+	"io"
+	stdlog "log"
+	"os"
 	"time"
 
 	"github.com/AnkitSinha0/HashVault/internal/config"
@@ -12,14 +15,27 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 )
 
-func NewPostgresDB(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
-	gormLogLevel := gormlogger.Warn
-	if cfg.Server.Env == "development" {
-		gormLogLevel = gormlogger.Info
+// NewSQLLogger is GORM's default logger (same output, colours and slow-query
+// threshold), with one change: SQL is logged with placeholders, not values.
+// GORM otherwise inlines every value, so in development each signup printed
+// its bcrypt hash and each lookup the email it searched for (A29). In
+// development every statement is logged; otherwise only slow ones and errors.
+func NewSQLLogger(env string, w io.Writer) gormlogger.Interface {
+	level := gormlogger.Warn
+	if env == "development" {
+		level = gormlogger.Info
 	}
+	return gormlogger.New(stdlog.New(w, "\r\n", stdlog.LstdFlags), gormlogger.Config{
+		SlowThreshold:        200 * time.Millisecond,
+		LogLevel:             level,
+		Colorful:             true,
+		ParameterizedQueries: true,
+	})
+}
 
+func NewPostgresDB(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 	db, err := gorm.Open(postgres.Open(cfg.Database.DSN), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormLogLevel),
+		Logger: NewSQLLogger(cfg.Server.Env, os.Stdout),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("opening postgres connection: %w", err)
@@ -51,11 +67,21 @@ func NewPostgresDB(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 }
 
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(
 		&models.User{},
 		&models.Folder{},
 		&models.StorageObject{},
 		&models.File{},
 		&models.ShareLink{},
-	)
+	); err != nil {
+		return err
+	}
+	// GORM tags can't express an index on an expression. New emails are stored
+	// lowercased, but this also covers rows written before that, and makes the
+	// database, not a racy check in the service, the judge of "taken". It fails
+	// if two existing users differ only in case; merge or rename one first.
+	if err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email))`).Error; err != nil {
+		return fmt.Errorf("creating idx_users_email_lower (two users whose emails differ only in case?): %w", err)
+	}
+	return nil
 }

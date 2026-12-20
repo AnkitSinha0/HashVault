@@ -49,15 +49,19 @@ func main() {
 		log.Fatal("redis connection failed", zap.Error(err))
 	}
 
-	mqConn, err := queue.NewConnection(cfg, log)
+	// The broker reconnects on its own after a connection loss; cancelling
+	// workerCtx closes it on shutdown.
+	workerCtx, cancelWorker := context.WithCancel(context.Background())
+	defer cancelWorker()
+
+	broker, err := queue.Connect(workerCtx, cfg.RabbitMQ.URL, log, queue.NewWorker(log).Handle)
 	if err != nil {
 		log.Fatal("rabbitmq connection failed", zap.Error(err))
 	}
-	defer mqConn.Close()
 
-	publisher, err := queue.NewPublisher(mqConn, log)
+	sqlDB, err := db.DB()
 	if err != nil {
-		log.Fatal("failed to create queue publisher", zap.Error(err))
+		log.Fatal("database handle", zap.Error(err))
 	}
 
 	// --- Core dependencies ---
@@ -82,21 +86,11 @@ func main() {
 
 	// --- Services ---
 
-	authSvc := services.NewAuthService(userRepo, redisClient, jwtManager, publisher)
+	authSvc := services.NewAuthService(userRepo, redisClient, jwtManager, broker)
 	oauthSvc := services.NewOAuthService(cfg, userRepo, redisClient, jwtManager)
 	txManager := repositories.NewTxManager(db)
 	fileSvc := services.NewFileService(fileRepo, storageObjectRepo, folderRepo, userRepo, s3Client, txManager, []byte(cfg.S3.KeySecret))
 	folderSvc := services.NewFolderService(folderRepo, fileRepo, fileSvc, txManager)
-
-	// --- Queue worker ---
-
-	workerCtx, cancelWorker := context.WithCancel(context.Background())
-	defer cancelWorker()
-
-	worker := queue.NewWorker(mqConn, log)
-	if err := worker.Start(workerCtx); err != nil {
-		log.Fatal("failed to start queue worker", zap.Error(err))
-	}
 
 	// --- HTTP server ---
 
@@ -104,11 +98,17 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	r := gin.New()
-	r.Use(gin.Recovery())
+	r, err := routes.NewEngine(cfg.Server.TrustedProxies, log)
+	if err != nil {
+		log.Fatal("building router", zap.Error(err))
+	}
 
 	routes.Setup(r, routes.Handlers{
-		Health:  handlers.NewHealthHandler(),
+		Health: handlers.NewHealthHandler(
+			handlers.Check{Name: "postgres", Fn: sqlDB.PingContext},
+			handlers.Check{Name: "redis", Fn: func(ctx context.Context) error { return redisClient.Ping(ctx).Err() }},
+			handlers.Check{Name: "rabbitmq", Fn: broker.Ready},
+		),
 		Auth:    handlers.NewAuthHandler(authSvc),
 		OAuth:   handlers.NewOAuthHandler(oauthSvc, cfg.Server.Env != "development"),
 		Folders: handlers.NewFolderHandler(folderSvc),
@@ -135,7 +135,6 @@ func main() {
 	<-quit
 
 	log.Info("shutting down — draining requests (30s timeout)")
-	cancelWorker()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -143,5 +142,9 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Fatal("forced shutdown", zap.Error(err))
 	}
+	// The broker closes after the last request, so a signup that was in
+	// flight can still publish its welcome email.
+	cancelWorker()
+	broker.Wait()
 	log.Info("server stopped cleanly")
 }

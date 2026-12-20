@@ -32,9 +32,12 @@
   ✅ **Fixed 2026-12-21.** Every port is published on `127.0.0.1`, and Redis runs with `--requirepass ${REDIS_PASSWORD}` (compose refuses to start without it). Verified: an unauthenticated `SET refresh_token:x` gets `NOAUTH`.
 - ✅ **A25 — Config that does nothing, or accepts unsafe values.** `S3.UseSSL` and `JWT_REFRESH_SECRET` are read but never used, and the `.env.example` placeholders (`change-me-access-secret`, MinIO's `hashvault123`) are accepted at startup. **Open.** Fix: delete the unused keys, and refuse placeholder or short secrets in `validate`.
   ✅ **Fixed 2026-12-21.** `JWT_REFRESH_SECRET` and `S3.UseSSL` are gone. `checkSecret` refuses an empty, `change-me…` or shorter-than-32 `JWT_ACCESS_SECRET` / `S3_KEY_SECRET`, without printing the value. A test parses `.env.example` and requires it to be refused. The local `.env` got fresh secrets the same day.
-- ⏳ **A27 — No request body size limit, and Gin trusts every proxy.** A huge JSON body is read into memory, and `c.ClientIP()` can be spoofed with `X-Forwarded-For`, which matters once Phase 7 rate-limits by IP. **Open.** Fix: `http.MaxBytesReader` middleware and `r.SetTrustedProxies(...)`. Phase 7.
-- ⏳ **A29 — In development, GORM logs every SQL statement with its values,** including the bcrypt hash in `INSERT INTO "users"`. **Open.** Fix: log at `Warn`, or with parameterized queries (`ParameterizedQueries: true`).
-- ⏳ **A30 — Images aren't pinned.** `minio/minio:latest` can no longer be pulled (it only works from the local cache), and `redis/redisinsight:latest` floats. **Open.** Fix: pin each image to a version tag or digest.
+- ✅ **A27 — No request body size limit, and Gin trusts every proxy.** A huge JSON body is read into memory, and `c.ClientIP()` can be spoofed with `X-Forwarded-For`, which matters once Phase 7 rate-limits by IP. **Open.** Fix: `http.MaxBytesReader` middleware and `r.SetTrustedProxies(...)`. Phase 7.
+  ✅ **Fixed 2026-12-21 (second batch).** `BodyLimit` (1 MiB; declared length → 413 at once, chunked → `MaxBytesReader`, `bindJSON` maps it to 413) and `routes.NewEngine` calls `SetTrustedProxies(server.trusted_proxies)`, empty by default. A test showed Gin's default really returns a spoofed `X-Forwarded-For` as `ClientIP()`.
+- ✅ **A29 — In development, GORM logs every SQL statement with its values,** including the bcrypt hash in `INSERT INTO "users"`. **Open.** Fix: log at `Warn`, or with parameterized queries (`ParameterizedQueries: true`).
+  ✅ **Fixed 2026-12-21 (second batch).** `database.NewSQLLogger`: GORM's default logger with `ParameterizedQueries`. Test fails with the hash printed when it's off; live log: 0 hashes, 0 emails.
+- ✅ **A30 — Images aren't pinned.** `minio/minio:latest` can no longer be pulled (it only works from the local cache), and `redis/redisinsight:latest` floats. **Open.** Fix: pin each image to a version tag or digest.
+  ✅ **Fixed 2026-12-21 (second batch).** postgres 16.14, redis 7.4.9, rabbitmq 3.13.7, RedisInsight by digest, `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (as ForgeOps; healthcheck `mc ready local`). All five came up healthy from the compose file.
 
 ---
 
@@ -69,7 +72,8 @@
 - ✅ **A15 — `DecrementRefCount` race.** Fixed; see the note on the first bullet above.
 - ✅ **A28 — `IncrementRefCount` ignored `RowsAffected`.** On a row that had just been deleted, it silently updated nothing, and confirm went on to link a file to it. **Fixed 2026-10-21:** the method is gone. Confirm uses `Upsert` (`INSERT … ON CONFLICT (checksum) DO UPDATE SET ref_count = ref_count + 1 RETURNING …, (xmax = 0) AS inserted`), which always returns the row it touched and says whether it created it.
 - ✅ **Repositories couldn't join a transaction** (listed in JIT Phase1 Part 4). **Fixed 2026-10-21:** every repository method now takes its handle from `dbFromContext(ctx, r.db)`, so it joins the transaction `TxManager.WithinTx` put in the context. Confirm and delete each run in one transaction.
-- ⏳ **A31 — The share-link repository isn't scoped by user** (see the `ShareLink` bullet above). **Open.** Fix before Phase 5 uses it.
+- ✅ **A31 — The share-link repository isn't scoped by user** (see the `ShareLink` bullet above). **Open.** Fix before Phase 5 uses it.
+  ✅ **Fixed 2026-12-21 (second batch).** Every method takes the caller's `userID` (Create is one `INSERT … SELECT … WHERE EXISTS` on the caller's live file), and `FindByToken` returns only unexpired links to live files. Four mutants, one per rule, each fail a test. Still for the Phase 5 brief: store tokens hashed, like refresh tokens.
 
 ---
 
@@ -124,11 +128,16 @@
   ✅ **Fixed 2026-12-21.** `hv_oauth_state` (HttpOnly, SameSite=Lax, path `/api/v1/auth/google`, 10 min, `Secure` outside development), compared in constant time and cleared after use. A callback without it gets `401` before the service runs.
 - ✅ **A19 — Logout fails open:** `200 logged out` during a Redis outage, and the token still refreshes afterwards. Fix: return the `DEL` error (503).
   ✅ **Fixed 2026-12-21.** New `ErrUnavailable` → `503`, with the cause (internal host names) kept out of the body. Verified by stopping Redis under the running API: `503`, then `200` after recovery, and the token no longer refreshes.
-- ⏳ **A20 — Account edge cases:** login timing reveals which emails exist (≈4 ms vs ≈110 ms); concurrent signups → 9 × 500 instead of 409; passwords over 72 bytes → 500; emails are case-sensitive. Fixes: a dummy bcrypt compare on unknown emails; map `23505` on `idx_users_email` to `ErrEmailTaken`; `max=72` bytes; lowercase emails plus a unique index on `lower(email)`.
-- ⏳ **A21 — The email worker and publisher never reconnect after a broker restart,** and `/health` stays ok. Fix: watch `NotifyClose`, redial with backoff, report the broker in a readiness check. Phase 6.
+- ✅ **A20 — Account edge cases:** login timing reveals which emails exist (≈4 ms vs ≈110 ms); concurrent signups → 9 × 500 instead of 409; passwords over 72 bytes → 500; emails are case-sensitive. Fixes: a dummy bcrypt compare on unknown emails; map `23505` on `idx_users_email` to `ErrEmailTaken`; `max=72` bytes; lowercase emails plus a unique index on `lower(email)`.
+  ✅ **Fixed 2026-12-21 (second batch).** A dummy bcrypt comparison for unknown and Google-only accounts (measured after: 128 ms vs 128 ms, before: 1 ms vs 107 ms); `users.Create` maps SQLSTATE 23505 to `ErrDuplicate` → 409; over 72 **bytes** → 400 (counted in bytes: 37 × `é` is 74 bytes); emails lowercased + trimmed, and a unique index on `lower(email)` (`AutoMigrate` creates it; it fails loudly if two existing users differ only in case). All four tests failed on the old code first.
+- ✅ **A21 — The email worker and publisher never reconnect after a broker restart,** and `/health` stays ok. Fix: watch `NotifyClose`, redial with backoff, report the broker in a readiness check. Phase 6.
+  ✅ **Fixed 2026-12-21 (second batch).** `queue.Broker` supervises the connection (`NotifyClose`, redial with backoff 100 ms → 30 s, topology and consumer redeclared). `GET /ready` checks Postgres, Redis and the broker (503 + the failing names). Test: three forced disconnects with `rabbitmqctl close_all_connections`, messages flow after each; with the supervisor disabled it times out. Live API: `/ready` was 503 `["rabbitmq"]` for ~190 ms, then 200. Events published while down are still dropped (no outbox).
+- ✅ **A36 (new) — Shutdown closed RabbitMQ before draining HTTP,** so a signup in flight during the 30 s drain lost its welcome email. Found by reading `main.go` while fixing A21. **Fixed 2026-12-21:** `srv.Shutdown` first, then cancel the broker and `broker.Wait()`. Proven by reading the code only; no automated test (the order lives in `main`).
+- ✅ **A37 (new) — The email worker logged recipients' email addresses** (`zap.String("to", p.Email)`). Found by reading `worker.go` while fixing A21. **Fixed 2026-12-21:** logs the user ID instead (no identifier for OTP mail). End-to-end run: 2 welcome emails handled, 0 occurrences of the account's email in the whole API log.
 - ✅ **A22 — `fetchGoogleProfile` ignores the HTTP status,** so a non-200 can create a user with `email = ""`. Code read. Fix: check the status, and reject an empty email.
   ✅ **Fixed 2026-12-21.** Also caps the body at 1 MiB. Both cases were red first: a user was created.
-- ⏳ **A26 — 500s are never logged,** and there's no request log (`respondServiceError`'s `default` drops the error). Fix: log in the `default` branch, plus request-logging middleware with a request ID. Phase 9.
+- ✅ **A26 — 500s are never logged,** and there's no request log (`respondServiceError`'s `default` drops the error). Fix: log in the `default` branch, plus request-logging middleware with a request ID. Phase 9.
+  ✅ **Fixed 2026-12-21 (second batch).** `middleware.RequestLog`: `X-Request-ID` (plain incoming IDs kept, others replaced), one log line per request without the query string (the OAuth callback carries the code there), and `respondServiceError`'s default branch logs the cause with that ID.
 
 ---
 
@@ -153,7 +162,8 @@
 - ✅ **A18 — Deleting a folder doesn't touch its contents.** Reproduced: after `DELETE /folders/:id` → `204`, a file inside it was still downloadable, its subfolder was still readable by ID, and `used_storage` was unchanged. **Open.** Fix: either refuse to delete a non-empty folder, or soft-delete the subtree (recursive CTE) and its files in one transaction, refunding their quota.
   ✅ **Fixed 2026-12-21.** Cascade, but **not in one transaction**: stored bytes can't be rolled back, so a rollback after the third of five byte deletes would revive two file rows whose bytes are gone. Each file goes through the existing single-file delete (its own transaction); the folders are soft-deleted last, under `FOR UPDATE` on the subtree (recursive CTE), only once no file is left. Uploads and new subfolders take `FOR SHARE` on their folder inside their transaction, so they either land first and get deleted, or are refused with 404. A failure leaves a smaller, consistent folder; retrying finishes it. Tests: subtree + quota + shared bytes kept, other user 404, store failing on the third delete, 40 rounds of racing uploads/subfolders (each mutation of the locking turns it red). Rows orphaned by the old bug before this fix are not cleaned up.
   - ✅ **A35 (new) — Rename could bring a deleted folder back.** `Update` used GORM `Save`; when its UPDATE matches no row (the folder was deleted after it was read), Save falls back to `INSERT … ON CONFLICT DO UPDATE` and the row returns. Now a one-column `UPDATE … WHERE user_id = ?` that reports `ErrNotFound`. Found while fixing A18; test `TestRenameFolder_DoesNotBringBackADeletedFolder`.
-- ⏳ **A23 — There's no endpoint that lists files** (third bullet above). **Open.** Fix: `GET /folders/:id/files` and `GET /files?folder_id=` on top of `ListByFolder`, with pagination.
+- ✅ **A23 — There's no endpoint that lists files** (third bullet above). **Open.** Fix: `GET /folders/:id/files` and `GET /files?folder_id=` on top of `ListByFolder`, with pagination.
+  ✅ **Fixed 2026-12-21 (second batch).** `GET /api/v1/files?folder_id=&limit=&cursor=`, keyset-paginated on `(file_name, id)` (default 100, max 500), opaque cursor, owner check on every page. A test puts two same-named files across a page boundary; ordering by name alone fails it.
 
 ---
 
@@ -186,7 +196,8 @@
 - ✅ **A7 — The quota check was check-then-act.** Reproduced: 10 concurrent 50-byte confirms against a 100-byte limit → `300 / 100` used. **Fixed 2026-10-21:** `ReserveStorage` is a conditional `UPDATE` inside the confirm transaction. Evidence: `{"201":2,"422":8}`, `100 / 100`.
 - ✅ **A8 — A size near `int64` max overflowed the quota check.** `used + size` wrapped negative, passed, then confirm failed with `bigint out of range` after creating the file row (uncharged). **Fixed 2026-10-21:** `size` is capped at 5 GiB in the DTO (`lte=5368709120`), which is also S3's single-PUT limit, and confirm runs in a transaction. Evidence: `400`.
 - ✅ **A10 — The uploader controlled the stored object's Content-Type.** HTML uploaded as `pic.png` with `Content-Type: text/html` was served back as `text/html`, which is stored XSS on the storage origin. **Fixed 2026-10-21:** promotion copies the bytes with `MetadataDirective: REPLACE` and `application/octet-stream`, and the presigned GET forces `ResponseContentType: application/octet-stream` plus `Content-Disposition: attachment; filename*=UTF-8''<name>`. Evidence: the same file now downloads as `application/octet-stream`, as an attachment.
-- ⏳ **A24 — Presigned URLs use the S3 endpoint the API sees** (`http://localhost:9000`, or `http://minio:9000` inside Docker), which clients can't reach in a container or production setup. **Open.** Fix: a separate public endpoint for presigning (`S3_PUBLIC_ENDPOINT`), or a CDN/domain in front of the bucket.
+- ✅ **A24 — Presigned URLs use the S3 endpoint the API sees** (`http://localhost:9000`, or `http://minio:9000` inside Docker), which clients can't reach in a container or production setup. **Open.** Fix: a separate public endpoint for presigning (`S3_PUBLIC_ENDPOINT`), or a CDN/domain in front of the bucket.
+  ✅ **Fixed 2026-12-21 (second batch).** `S3_PUBLIC_ENDPOINT` (`s3.public_endpoint`): presigned URLs are signed for it, the API still talks to `S3_ENDPOINT`. The host is inside the signature, so rewriting afterwards wouldn't work. Unit test + live: URLs on `127.0.0.1:29000` while the API used `localhost:29000`, download 200.
 
 ---
 
@@ -268,24 +279,26 @@
 | A17 | Checksum case not normalised; `0x` accepted | 4b | run | ✅ `normalizeChecksum` |
 | A18 | Folder delete doesn't cascade | 3 | run | ✅ per-file deletes, folders last under locks (2026-12-21) |
 | A19 | Logout fails open | 2 | run | ✅ `503` (2026-12-21) |
-| A20 | Login timing, signup race, 72-byte passwords, email case | 2 | run | ⏳ |
-| A21 | Worker/publisher never reconnect | 2 | run | ⏳ (6) |
+| A20 | Login timing, signup race, 72-byte passwords, email case | 2 | run | ✅ dummy hash, 23505 → 409, byte limit, `lower(email)` index (2026-12-21) |
+| A21 | Worker/publisher never reconnect | 2 | run | ✅ supervised reconnect + `/ready` (2026-12-21) |
 | A22 | Google profile status ignored | 2 | code | ✅ status + empty email checked (2026-12-21) |
-| A23 | No endpoint lists files | 3 | code | ⏳ |
-| A24 | Presigned URLs use the internal S3 host | 4a | code | ⏳ |
+| A23 | No endpoint lists files | 3 | code | ✅ `GET /files`, keyset pages (2026-12-21) |
+| A24 | Presigned URLs use the internal S3 host | 4a | code | ✅ `S3_PUBLIC_ENDPOINT` (2026-12-21) |
 | A25 | Unused config, placeholder secrets accepted | 0 | code | ✅ `checkSecret` (2026-12-21) |
-| A26 | 500s never logged, no request log | 2 | run | ⏳ (9) |
-| A27 | No body limit; all proxies trusted | 0 | code | ⏳ (7) |
+| A26 | 500s never logged, no request log | 2 | run | ✅ request IDs, access log, 500 cause logged (2026-12-21) |
+| A27 | No body limit; all proxies trusted | 0 | code | ✅ 1 MiB body limit, no trusted proxies by default (2026-12-21) |
 | A28 | `IncrementRefCount` ignored `RowsAffected` | 1 | code | ✅ replaced by the upsert |
-| A29 | Dev SQL log prints password hashes | 0 | code | ⏳ |
-| A30 | Unpinned images | 0 | code | ⏳ |
-| A31 | Share-link repo not user-scoped | 1 | code | ⏳ (before 5) |
-| A32 | No automated tests | — | — | 🔨 started 2026-12-21: testcontainers harness + 23 tests on auth, OAuth, config and folders; the Phase 4e file tests are still to write |
+| A29 | Dev SQL log prints password hashes | 0 | code | ✅ parameterized SQL log (2026-12-21) |
+| A30 | Unpinned images | 0 | code | ✅ every image pinned (2026-12-21) |
+| A31 | Share-link repo not user-scoped | 1 | code | ✅ owner-scoped share links (2026-12-21) |
+| A32 | No automated tests | — | — | ✅ 2026-12-21: testcontainers harness; 57 test functions incl. the Phase 4e suite #1–#5, each original bug re-introduced in a scratch copy fails one |
 | A33 | Cross-tenant copy via `x-amz-copy-source` on the presigned PUT | 4b | run | ✅ opaque HMAC object key (2026-11-08) |
 | A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ✅ deps bumped (2026-11-08); toolchain go1.26.11 + quic-go v0.59.1, govulncheck 0 reachable (2026-12-07); go 1.26.12 + x/net v0.64.0 for three new net/http advisories (2026-12-21) |
 | A35 | Rename resurrects a deleted folder (GORM `Save` falls back to an upsert) | 3 | run | ✅ one-column `UPDATE` (2026-12-21) |
+| A36 | Shutdown closed RabbitMQ before HTTP drained | 0 | code | ✅ broker closes after `srv.Shutdown` (2026-12-21) |
+| A37 | Email worker logged recipients' addresses | 2 | code | ✅ user ID only (2026-12-21) |
 
-**Totals:** 25 fixed, 10 open (A1–A35); A32 in progress.
+**Totals:** 37 fixed, 0 open (A1–A37), 2026-12-21. One page per finding, with how it was found and proven: [`security/`](security/README.md). Still owed as defence in depth: a down-scoped upload credential (A33), and an outbox for events published while the broker is down (A21).
 
 ## Follow-up fault audit (2026-11-08)
 
