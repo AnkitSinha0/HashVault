@@ -11,4 +11,11 @@ var (
 	// ErrUploadNotVerified means confirm found no uploaded bytes, or bytes
 	// whose size or SHA-256 doesn't match the request.
 	ErrUploadNotVerified = errors.New("upload missing or does not match its checksum")
+	// ErrUnavailable means a dependency is down and the request can be retried.
+	ErrUnavailable = errors.New("service temporarily unavailable, try again")
+	// ErrEmailNotVerified means Google doesn't vouch for the profile's address.
+	ErrEmailNotVerified = errors.New("google has not verified this email address")
+	// ErrPasswordAccount means the address belongs to an account with a
+	// password, which a Google login must not take over.
+	ErrPasswordAccount = errors.New("this email uses a password, sign in with it instead")
 )

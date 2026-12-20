@@ -1,5 +1,5 @@
-version: '3.8'
-
+# Ports are published on 127.0.0.1 only. These services use well-known dev
+# credentials, so they must not be reachable from the network.
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: hashvault
       POSTGRES_DB: hashvault
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -20,12 +20,16 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-        - "6379:6379"
-    command: redis-server --appendonly yes
+      - "127.0.0.1:6379:6379"
+    # Write access to Redis is account takeover: a planted refresh_token:* key is
+    # a valid login. Compose reads REDIS_PASSWORD from .env, like the API does.
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -36,8 +40,8 @@ services:
       RABBITMQ_DEFAULT_USER: hashvault
       RABBITMQ_DEFAULT_PASS: hashvault
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -49,7 +53,7 @@ services:
   redisinsight:
     image: redis/redisinsight:latest
     ports:
-      - "5540:5540"
+      - "127.0.0.1:5540:5540"
     volumes:
       - redisinsight_data:/data
     depends_on:
@@ -62,8 +66,8 @@ services:
       MINIO_ROOT_USER: hashvault
       MINIO_ROOT_PASSWORD: hashvault123
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
     healthcheck:

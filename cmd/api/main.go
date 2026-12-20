@@ -84,9 +84,9 @@ func main() {
 
 	authSvc := services.NewAuthService(userRepo, redisClient, jwtManager, publisher)
 	oauthSvc := services.NewOAuthService(cfg, userRepo, redisClient, jwtManager)
-	folderSvc := services.NewFolderService(folderRepo)
 	txManager := repositories.NewTxManager(db)
 	fileSvc := services.NewFileService(fileRepo, storageObjectRepo, folderRepo, userRepo, s3Client, txManager, []byte(cfg.S3.KeySecret))
+	folderSvc := services.NewFolderService(folderRepo, fileRepo, fileSvc, txManager)
 
 	// --- Queue worker ---
 
@@ -110,7 +110,7 @@ func main() {
 	routes.Setup(r, routes.Handlers{
 		Health:  handlers.NewHealthHandler(),
 		Auth:    handlers.NewAuthHandler(authSvc),
-		OAuth:   handlers.NewOAuthHandler(oauthSvc),
+		OAuth:   handlers.NewOAuthHandler(oauthSvc, cfg.Server.Env != "development"),
 		Folders: handlers.NewFolderHandler(folderSvc),
 		Files:   handlers.NewFileHandler(fileSvc),
 	}, jwtManager)

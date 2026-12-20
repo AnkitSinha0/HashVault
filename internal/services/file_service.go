@@ -113,6 +113,14 @@ func (s *fileService) ConfirmUpload(ctx context.Context, userID uuid.UUID, req d
 	var file *models.File
 	var size int64
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		// The ownership check above is only an early answer. The folder could
+		// be deleted since, and the file would be live inside a dead folder.
+		if req.FolderID != nil {
+			if err := s.folders.LockForInsert(ctx, *req.FolderID, userID); err != nil {
+				return err
+			}
+		}
+
 		obj, inserted, err := s.objects.Upsert(ctx, checksum, s.contentKey(checksum), req.Size)
 		if err != nil {
 			return err

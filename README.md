@@ -148,9 +148,13 @@ IDs are UUIDs generated in the app (`BeforeCreate`), so they can't be enumerated
 ```bash
 git clone https://github.com/AnkitSinha0/HashVault.git && cd HashVault
 cp .env.example .env                 # local defaults: Postgres, Redis, RabbitMQ, MinIO
+# The API refuses to start with the example secrets, so replace them first:
+sed -i "s/^JWT_ACCESS_SECRET=.*/JWT_ACCESS_SECRET=$(openssl rand -hex 32)/; s/^S3_KEY_SECRET=.*/S3_KEY_SECRET=$(openssl rand -hex 32)/; s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=$(openssl rand -hex 16)/" .env
 docker compose up -d                 # postgres · redis · rabbitmq · minio (+ redisinsight on :5540)
 go run ./cmd/api                     # or `make run` for live reload with air
 ```
+
+Every port is published on `127.0.0.1` only. Tests: `make test` (unit) and `make test-integration` (real Postgres and Redis through testcontainers; needs Docker).
 
 The API listens on `:8080`. `GET /health` → `{"service":"hashvault","status":"ok"}`. The MinIO console is at <http://localhost:9001> (`hashvault` / `hashvault123`), and the bucket is created on first boot.
 
@@ -227,8 +231,9 @@ Non-secret settings live in [`config.yaml`](config.yaml). Secrets come from the 
 | Variable | Purpose | Default (local) |
 |---|---|---|
 | `DATABASE_DSN` | Postgres connection string | `postgres://hashvault:hashvault@localhost:5432/hashvault?sslmode=disable` |
-| `REDIS_ADDR` / `REDIS_PASSWORD` | Redis | `localhost:6379` |
-| `JWT_ACCESS_SECRET` | HMAC key for access tokens (**required**) | change it! |
+| `REDIS_ADDR` / `REDIS_PASSWORD` | Redis; the password is also required by `docker compose` | `localhost:6379` |
+| `JWT_ACCESS_SECRET` | HMAC key for access tokens (**required**, 32+ characters, not the example value) | `openssl rand -hex 32` |
+| `S3_KEY_SECRET` | HMAC key that makes object keys unguessable (**required**, same rules) | `openssl rand -hex 32` |
 | `RABBITMQ_URL` | AMQP URL incl. credentials | `amqp://hashvault:hashvault@localhost:5672/` |
 | `S3_ENDPOINT` | MinIO URL; leave empty for AWS S3 | `http://localhost:9000` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | object storage credentials | `hashvault` / `hashvault123` |

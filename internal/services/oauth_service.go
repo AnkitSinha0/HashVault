@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -75,12 +76,11 @@ func (s *oauthService) GoogleAuthURL(ctx context.Context) (string, string, error
 }
 
 func (s *oauthService) GoogleCallback(ctx context.Context, code, state string) (*dto.AuthResponse, error) {
-	// Validate state exists in Redis (CSRF check).
-	key := oauthStateKey(state)
-	if err := s.redis.Get(ctx, key).Err(); err != nil {
+	// The state must be one we issued, and GETDEL makes it single use. That it
+	// was issued to *this browser* is checked by the handler's cookie.
+	if err := s.redis.GetDel(ctx, oauthStateKey(state)).Err(); err != nil {
 		return nil, ErrInvalidToken
 	}
-	s.redis.Del(ctx, key)
 
 	token, err := s.googleCfg.Exchange(ctx, code)
 	if err != nil {
@@ -92,10 +92,21 @@ func (s *oauthService) GoogleCallback(ctx context.Context, code, state string) (
 		return nil, fmt.Errorf("fetching google profile: %w", err)
 	}
 
+	// The email is what identifies the account, so it only counts if Google
+	// confirms this person controls it.
+	if !profile.VerifiedEmail {
+		return nil, ErrEmailNotVerified
+	}
+
 	// Find existing user or create one (upsert pattern for OAuth).
 	user, err := s.users.FindByEmail(ctx, profile.Email)
+	if err == nil && user.PasswordHash != "" {
+		// Registration doesn't verify addresses, so whoever set this password
+		// may not own the email. Linking would share one account between them.
+		return nil, ErrPasswordAccount
+	}
 	if err != nil {
-		if err != repositories.ErrNotFound {
+		if !errors.Is(err, repositories.ErrNotFound) {
 			return nil, fmt.Errorf("looking up user: %w", err)
 		}
 		// New user — create without a password hash (OAuth-only account).
@@ -135,8 +146,9 @@ func (s *oauthService) GoogleCallback(ctx context.Context, code, state string) (
 }
 
 type googleProfile struct {
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	Email         string `json:"email"`
+	VerifiedEmail bool   `json:"verified_email"` // false when absent
+	Name          string `json:"name"`
 }
 
 func fetchGoogleProfile(ctx context.Context, client *http.Client) (*googleProfile, error) {
@@ -148,14 +160,17 @@ func fetchGoogleProfile(ctx context.Context, client *http.Client) (*googleProfil
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	// An error page is JSON too, and decodes into an empty profile.
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("userinfo returned %s", resp.Status)
 	}
 
 	var profile googleProfile
-	if err := json.Unmarshal(body, &profile); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&profile); err != nil {
 		return nil, err
+	}
+	if profile.Email == "" {
+		return nil, errors.New("userinfo has no email")
 	}
 	return &profile, nil
 }

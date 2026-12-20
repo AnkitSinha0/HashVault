@@ -37,6 +37,13 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, services.ErrInvalidChecksum):
 		respondError(c, http.StatusBadRequest, err.Error())
+	case errors.Is(err, services.ErrEmailNotVerified):
+		respondError(c, http.StatusForbidden, services.ErrEmailNotVerified.Error())
+	case errors.Is(err, services.ErrPasswordAccount):
+		respondError(c, http.StatusConflict, services.ErrPasswordAccount.Error())
+	case errors.Is(err, services.ErrUnavailable):
+		// The wrapped cause names internal hosts, so only the sentinel goes out.
+		respondError(c, http.StatusServiceUnavailable, services.ErrUnavailable.Error())
 	case errors.Is(err, repositories.ErrNotFound):
 		respondError(c, http.StatusNotFound, "not found")
 	default:

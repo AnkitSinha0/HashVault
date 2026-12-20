@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/AnkitSinha0/HashVault/internal/dto"
 	"github.com/AnkitSinha0/HashVault/internal/models"
@@ -18,27 +20,45 @@ type FolderService interface {
 	Delete(ctx context.Context, userID, folderID uuid.UUID) error
 }
 
-type folderService struct {
-	folders repositories.FolderRepository
+// FileDeleter deletes one file completely: row, quota, reference count and, at
+// the last reference, the stored bytes. FileService satisfies it.
+type FileDeleter interface {
+	Delete(ctx context.Context, userID, fileID uuid.UUID) error
 }
 
-func NewFolderService(folders repositories.FolderRepository) FolderService {
-	return &folderService{folders: folders}
+type folderService struct {
+	folders repositories.FolderRepository
+	files   repositories.FileRepository
+	deleter FileDeleter
+	tx      repositories.TxManager
+}
+
+func NewFolderService(
+	folders repositories.FolderRepository,
+	files repositories.FileRepository,
+	deleter FileDeleter,
+	tx repositories.TxManager,
+) FolderService {
+	return &folderService{folders: folders, files: files, deleter: deleter, tx: tx}
 }
 
 func (s *folderService) Create(ctx context.Context, userID uuid.UUID, req dto.CreateFolderRequest) (*dto.FolderResponse, error) {
-	if req.ParentFolderID != nil {
-		if _, err := s.folders.FindByID(ctx, *req.ParentFolderID, userID); err != nil {
-			return nil, err
-		}
-	}
-
 	folder := &models.Folder{
 		UserID:         userID,
 		ParentFolderID: req.ParentFolderID,
 		Name:           req.Name,
 	}
-	if err := s.folders.Create(ctx, folder); err != nil {
+	err := s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		// Proves the parent is the caller's, and keeps it from being deleted
+		// before the child is committed.
+		if req.ParentFolderID != nil {
+			if err := s.folders.LockForInsert(ctx, *req.ParentFolderID, userID); err != nil {
+				return err
+			}
+		}
+		return s.folders.Create(ctx, folder)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return toFolderResponse(folder), nil
@@ -77,15 +97,69 @@ func (s *folderService) Rename(ctx context.Context, userID, folderID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	folder.Name = req.Name
-	if err := s.folders.Update(ctx, folder); err != nil {
+	if err := s.folders.Rename(ctx, folder, req.Name); err != nil {
 		return nil, err
 	}
 	return toFolderResponse(folder), nil
 }
 
+// maxDeletePasses bounds how often Delete starts over because something was
+// added to the folder while it was being emptied.
+const maxDeletePasses = 5
+
+// Delete removes the folder, its subfolders and every file inside them.
+//
+// It is deliberately not one transaction. Stored bytes can't be rolled back:
+// if the third of five byte deletes failed, a rollback would bring back two
+// file rows whose bytes are gone. So each file is deleted in its own
+// transaction, and the folders go last, once they are empty. If a step fails,
+// what's left is a normal, smaller folder and the client can simply retry.
 func (s *folderService) Delete(ctx context.Context, userID, folderID uuid.UUID) error {
-	return s.folders.Delete(ctx, folderID, userID)
+	for range maxDeletePasses {
+		folderIDs, err := s.folders.Subtree(ctx, folderID, userID)
+		if err != nil {
+			return err
+		}
+		fileIDs, err := s.files.ListIDsInFolders(ctx, userID, folderIDs)
+		if err != nil {
+			return err
+		}
+		for _, id := range fileIDs {
+			// ErrNotFound: another request deleted this file first.
+			if err := s.deleter.Delete(ctx, userID, id); err != nil && !errors.Is(err, repositories.ErrNotFound) {
+				return err
+			}
+		}
+		done, err := s.deleteIfEmpty(ctx, userID, folderID)
+		if done || err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("%w: folder keeps changing", ErrUnavailable)
+}
+
+// deleteIfEmpty deletes the subtree's folders if no file is left in them. It
+// reports false if something was added since the files were listed.
+func (s *folderService) deleteIfEmpty(ctx context.Context, userID, folderID uuid.UUID) (done bool, err error) {
+	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		locked, err := s.folders.LockSubtree(ctx, folderID, userID)
+		if err != nil {
+			return err
+		}
+		// Nothing can be added to the locked folders from here on. A subfolder
+		// committed while we waited for the locks shows up in a second look.
+		now, err := s.folders.Subtree(ctx, folderID, userID)
+		if err != nil || len(now) != len(locked) {
+			return err
+		}
+		left, err := s.files.ListIDsInFolders(ctx, userID, locked)
+		if err != nil || len(left) > 0 {
+			return err
+		}
+		done = true
+		return s.folders.DeleteAll(ctx, userID, locked)
+	})
+	return done && err == nil, err
 }
 
 func toFolderResponse(f *models.Folder) *dto.FolderResponse {

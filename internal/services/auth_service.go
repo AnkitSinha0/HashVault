@@ -103,9 +103,13 @@ func (s *authService) Login(ctx context.Context, req *dto.LoginRequest) (*dto.Au
 func (s *authService) Refresh(ctx context.Context, rawToken string) (*dto.AuthResponse, error) {
 	key := refreshKey(rawToken)
 
-	userIDStr, err := s.redis.Get(ctx, key).Result()
+	// GETDEL reads and removes the token as one command, so of any number of
+	// concurrent requests with the same token, exactly one gets the user ID.
+	// With GET then DEL, every request that read before the first DEL won.
+	userIDStr, err := s.redis.GetDel(ctx, key).Result()
 	if err != nil {
-		// redis.Nil means token not found (expired or already rotated).
+		// redis.Nil means token not found (expired or already rotated). Any
+		// other Redis error is also a refusal: refresh fails closed.
 		return nil, ErrInvalidToken
 	}
 
@@ -113,10 +117,6 @@ func (s *authService) Refresh(ctx context.Context, rawToken string) (*dto.AuthRe
 	if err != nil {
 		return nil, ErrInvalidToken
 	}
-
-	// Delete before issuing new token — rotation prevents replay attacks.
-	// If this fails, old token remains valid until TTL; acceptable trade-off.
-	s.redis.Del(ctx, key)
 
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
@@ -126,8 +126,13 @@ func (s *authService) Refresh(ctx context.Context, rawToken string) (*dto.AuthRe
 	return s.issueTokenPair(ctx, user)
 }
 
+// Logout revokes the refresh token. If Redis can't confirm the delete, the
+// token may still work, so the caller must be told rather than shown success.
+// Deleting a token that is already gone is not an error.
 func (s *authService) Logout(ctx context.Context, rawToken string) error {
-	s.redis.Del(ctx, refreshKey(rawToken))
+	if err := s.redis.Del(ctx, refreshKey(rawToken)).Err(); err != nil {
+		return fmt.Errorf("%w: revoking refresh token: %w", ErrUnavailable, err)
+	}
 	return nil
 }
 
