@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/AnkitSinha0/HashVault/internal/middleware"
 	"github.com/AnkitSinha0/HashVault/internal/repositories"
 	"github.com/AnkitSinha0/HashVault/internal/services"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 func respondOK(c *gin.Context, data any) {
@@ -66,6 +68,14 @@ func respondServiceError(c *gin.Context, err error) {
 	case errors.Is(err, repositories.ErrNotFound):
 		respondError(c, http.StatusNotFound, "not found")
 	default:
+		// The client gets nothing it could use against us, so the cause must go
+		// to the log, or a 500 can never be explained (A26). The request ID in
+		// the log line is also in the response's X-Request-ID header.
+		middleware.Logger(c).Error("unhandled error",
+			zap.Error(err),
+			zap.String("method", c.Request.Method),
+			zap.String("route", c.FullPath()),
+		)
 		respondError(c, http.StatusInternalServerError, "internal server error")
 	}
 }

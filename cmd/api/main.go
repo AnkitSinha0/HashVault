@@ -104,7 +104,7 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	r, err := routes.NewEngine(cfg.Server.TrustedProxies)
+	r, err := routes.NewEngine(cfg.Server.TrustedProxies, log)
 	if err != nil {
 		log.Fatal("building router", zap.Error(err))
 	}

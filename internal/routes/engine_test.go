@@ -9,12 +9,13 @@ import (
 	"github.com/AnkitSinha0/HashVault/internal/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func clientIP(t *testing.T, trusted []string, remote, forwarded string) string {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	r, err := NewEngine(trusted)
+	r, err := NewEngine(trusted, zap.NewNop())
 	require.NoError(t, err)
 	r.GET("/ip", func(c *gin.Context) { c.String(http.StatusOK, c.ClientIP()) })
 	req := httptest.NewRequest(http.MethodGet, "/ip", nil)
@@ -36,14 +37,14 @@ func TestNewEngine_BelievesOnlyConfiguredProxies(t *testing.T) {
 }
 
 func TestNewEngine_RejectsBadProxyList(t *testing.T) {
-	_, err := NewEngine([]string{"not-an-ip"})
+	_, err := NewEngine([]string{"not-an-ip"}, zap.NewNop())
 	require.Error(t, err)
 }
 
 // A27: bodies are capped, whether or not the client declares the length.
 func TestNewEngine_CapsTheBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	r, err := NewEngine(nil)
+	r, err := NewEngine(nil, zap.NewNop())
 	require.NoError(t, err)
 	var read int
 	r.POST("/echo", func(c *gin.Context) {

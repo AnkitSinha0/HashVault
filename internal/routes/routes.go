@@ -7,6 +7,7 @@ import (
 	"github.com/AnkitSinha0/HashVault/internal/middleware"
 	appjwt "github.com/AnkitSinha0/HashVault/pkg/jwt"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 type Handlers struct {
@@ -23,9 +24,12 @@ type Handlers struct {
 // is the connection's own address and a client can't pick its IP (A27):
 // rate limiting by IP (Phase 7) would be worthless otherwise. Gin's default
 // is to trust every proxy.
-func NewEngine(trustedProxies []string) (*gin.Engine, error) {
+//
+// RequestLog comes first, so it also sees the 500 that Recovery writes after a
+// panic.
+func NewEngine(trustedProxies []string, log *zap.Logger) (*gin.Engine, error) {
 	r := gin.New()
-	r.Use(gin.Recovery(), middleware.BodyLimit(middleware.MaxBodyBytes))
+	r.Use(middleware.RequestLog(log), gin.Recovery(), middleware.BodyLimit(middleware.MaxBodyBytes))
 	if len(trustedProxies) == 0 {
 		trustedProxies = nil
 	}
