@@ -21,6 +21,9 @@ type Config struct {
 type ServerConfig struct {
 	Port string
 	Env  string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For is believed.
+	// Empty (the default) trusts none.
+	TrustedProxies []string
 }
 
 type DatabaseConfig struct {
@@ -77,8 +80,9 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Server: ServerConfig{
-			Port: viper.GetString("server.port"),
-			Env:  viper.GetString("server.env"),
+			Port:           viper.GetString("server.port"),
+			Env:            viper.GetString("server.env"),
+			TrustedProxies: splitList(viper.GetStringSlice("server.trusted_proxies")),
 		},
 		Database: DatabaseConfig{
 			DSN:             viper.GetString("database.dsn"),
@@ -129,6 +133,16 @@ func validate(cfg *Config) error {
 		return err
 	}
 	return checkSecret("S3_KEY_SECRET", cfg.S3.KeySecret)
+}
+
+// splitList accepts a yaml list or an env var such as
+// SERVER_TRUSTED_PROXIES="10.0.0.0/8,192.168.1.10" (commas or spaces).
+func splitList(items []string) []string {
+	var out []string
+	for _, item := range items {
+		out = append(out, strings.FieldsFunc(item, func(r rune) bool { return r == ',' || r == ' ' })...)
+	}
+	return out
 }
 
 // minSecretLen is 32 because both secrets key HMAC-SHA256, whose output is 32

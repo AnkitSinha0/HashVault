@@ -104,8 +104,10 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	r := gin.New()
-	r.Use(gin.Recovery())
+	r, err := routes.NewEngine(cfg.Server.TrustedProxies)
+	if err != nil {
+		log.Fatal("building router", zap.Error(err))
+	}
 
 	routes.Setup(r, routes.Handlers{
 		Health:  handlers.NewHealthHandler(),

@@ -21,8 +21,7 @@ func NewFolderHandler(svc services.FolderService) *FolderHandler {
 // POST /api/v1/folders
 func (h *FolderHandler) Create(c *gin.Context) {
 	var req dto.CreateFolderRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, err.Error())
+	if !bindJSON(c, &req) {
 		return
 	}
 
@@ -72,8 +71,7 @@ func (h *FolderHandler) Rename(c *gin.Context) {
 	}
 
 	var req dto.UpdateFolderRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, err.Error())
+	if !bindJSON(c, &req) {
 		return
 	}
 

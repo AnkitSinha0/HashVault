@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"fmt"
+
 	"github.com/AnkitSinha0/HashVault/internal/handlers"
 	"github.com/AnkitSinha0/HashVault/internal/middleware"
 	appjwt "github.com/AnkitSinha0/HashVault/pkg/jwt"
@@ -13,6 +15,24 @@ type Handlers struct {
 	OAuth   *handlers.OAuthHandler
 	Folders *handlers.FolderHandler
 	Files   *handlers.FileHandler
+}
+
+// NewEngine builds the Gin engine with the cross-cutting protections every
+// route gets. trustedProxies lists the addresses (IPs or CIDRs) of reverse
+// proxies whose X-Forwarded-For is believed. Empty trusts none, so ClientIP()
+// is the connection's own address and a client can't pick its IP (A27):
+// rate limiting by IP (Phase 7) would be worthless otherwise. Gin's default
+// is to trust every proxy.
+func NewEngine(trustedProxies []string) (*gin.Engine, error) {
+	r := gin.New()
+	r.Use(gin.Recovery(), middleware.BodyLimit(middleware.MaxBodyBytes))
+	if len(trustedProxies) == 0 {
+		trustedProxies = nil
+	}
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
+		return nil, fmt.Errorf("server.trusted_proxies: %w", err)
+	}
+	return r, nil
 }
 
 func Setup(r *gin.Engine, h Handlers, jwt *appjwt.Manager) {

@@ -21,6 +21,23 @@ func respondError(c *gin.Context, status int, msg string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": msg})
 }
 
+// bindJSON decodes and validates the body into req. On failure it writes the
+// response and returns false: 413 when the body hit middleware.BodyLimit,
+// 400 for anything else.
+func bindJSON(c *gin.Context, req any) bool {
+	err := c.ShouldBindJSON(req)
+	if err == nil {
+		return true
+	}
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		respondError(c, http.StatusRequestEntityTooLarge, "request body too large")
+		return false
+	}
+	respondError(c, http.StatusBadRequest, err.Error())
+	return false
+}
+
 // respondServiceError maps well-known service/repo sentinel errors to HTTP
 // status codes so every handler can call one function instead of a switch.
 func respondServiceError(c *gin.Context, err error) {

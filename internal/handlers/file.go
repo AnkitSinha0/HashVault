@@ -21,8 +21,7 @@ func NewFileHandler(svc services.FileService) *FileHandler {
 // POST /api/v1/files/init-upload
 func (h *FileHandler) InitUpload(c *gin.Context) {
 	var req dto.InitUploadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, err.Error())
+	if !bindJSON(c, &req) {
 		return
 	}
 
@@ -38,8 +37,7 @@ func (h *FileHandler) InitUpload(c *gin.Context) {
 // POST /api/v1/files/confirm
 func (h *FileHandler) Confirm(c *gin.Context) {
 	var req dto.ConfirmUploadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, err.Error())
+	if !bindJSON(c, &req) {
 		return
 	}
 

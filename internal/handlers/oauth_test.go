@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/AnkitSinha0/HashVault/internal/dto"
@@ -72,6 +73,19 @@ func TestGoogleCallback_RequiresTheBrowserThatStartedIt(t *testing.T) {
 	require.Equal(t, 1, stub.callbacks)
 	require.Len(t, resp.Cookies(), 1)
 	require.Negative(t, resp.Cookies()[0].MaxAge, "the cookie is cleared after use")
+}
+
+// A27: a body cut off by MaxBytesReader is a 413, not a confusing 400.
+func TestBindJSON_TooLargeIs413(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"`+strings.Repeat("a", 100)+`"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.Body = http.MaxBytesReader(w, c.Request.Body, 10)
+	var req dto.CreateFolderRequest
+	require.False(t, bindJSON(c, &req))
+	require.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 }
 
 func TestRespondServiceError_HidesTheCauseOfAnOutage(t *testing.T) {
