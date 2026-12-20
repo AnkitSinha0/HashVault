@@ -28,8 +28,10 @@
 **Decisions that mattered most:** secrets/env split; manual `viper.Get` (the only reversal this phase).
 
 **Fault audit 2026-10-19 — findings from this phase**
-- ⏳ **A11 — The dev Compose stack is reachable from the network.** Every service is published on `0.0.0.0` with default credentials, Redis has no password, and RedisInsight has no login. Reproduced: an attacker who can reach port 6379 writes `refresh_token:{sha256(x)}` → `<victim user id>`, then calls `/auth/refresh` with `x` and gets `200` with the victim's tokens (account takeover). **Open.** Fix: `127.0.0.1:` host bindings on every port, plus `requirepass` on Redis. No phase planned.
-- ⏳ **A25 — Config that does nothing, or accepts unsafe values.** `S3.UseSSL` and `JWT_REFRESH_SECRET` are read but never used, and the `.env.example` placeholders (`change-me-access-secret`, MinIO's `hashvault123`) are accepted at startup. **Open.** Fix: delete the unused keys, and refuse placeholder or short secrets in `validate`.
+- ✅ **A11 — The dev Compose stack is reachable from the network.** Every service is published on `0.0.0.0` with default credentials, Redis has no password, and RedisInsight has no login. Reproduced: an attacker who can reach port 6379 writes `refresh_token:{sha256(x)}` → `<victim user id>`, then calls `/auth/refresh` with `x` and gets `200` with the victim's tokens (account takeover). **Open.** Fix: `127.0.0.1:` host bindings on every port, plus `requirepass` on Redis. No phase planned.
+  ✅ **Fixed 2026-12-21.** Every port is published on `127.0.0.1`, and Redis runs with `--requirepass ${REDIS_PASSWORD}` (compose refuses to start without it). Verified: an unauthenticated `SET refresh_token:x` gets `NOAUTH`.
+- ✅ **A25 — Config that does nothing, or accepts unsafe values.** `S3.UseSSL` and `JWT_REFRESH_SECRET` are read but never used, and the `.env.example` placeholders (`change-me-access-secret`, MinIO's `hashvault123`) are accepted at startup. **Open.** Fix: delete the unused keys, and refuse placeholder or short secrets in `validate`.
+  ✅ **Fixed 2026-12-21.** `JWT_REFRESH_SECRET` and `S3.UseSSL` are gone. `checkSecret` refuses an empty, `change-me…` or shorter-than-32 `JWT_ACCESS_SECRET` / `S3_KEY_SECRET`, without printing the value. A test parses `.env.example` and requires it to be refused. The local `.env` got fresh secrets the same day.
 - ⏳ **A27 — No request body size limit, and Gin trusts every proxy.** A huge JSON body is read into memory, and `c.ClientIP()` can be spoofed with `X-Forwarded-For`, which matters once Phase 7 rate-limits by IP. **Open.** Fix: `http.MaxBytesReader` middleware and `r.SetTrustedProxies(...)`. Phase 7.
 - ⏳ **A29 — In development, GORM logs every SQL statement with its values,** including the bcrypt hash in `INSERT INTO "users"`. **Open.** Fix: log at `Warn`, or with parameterized queries (`ParameterizedQueries: true`).
 - ⏳ **A30 — Images aren't pinned.** `minio/minio:latest` can no longer be pulled (it only works from the local cache), and `redis/redisinsight:latest` floats. **Open.** Fix: pin each image to a version tag or digest.
@@ -113,14 +115,19 @@
 
 **Predictions I got wrong:** none recorded. Phase 2 predates the JIT spec, so there's no `Phase2.predict.md`.
 
-**Fault audit 2026-10-19 — findings from this phase** (all still open; details in the bullets above and in JIT/Phase2.md Part 4)
-- ⏳ **A9 — Refresh rotation is `GET` then `DEL`,** so one token can be accepted several times (up to 5 of 10 concurrent requests). Fix: `GETDEL`, verified with a throwaway build on 2026-10-15 (0 of 150 trials). Phase 4e test #6.
-- ⏳ **A12 — Google sign-in links to any account with the same email,** without checking Google's `verified_email` (pre-account takeover). Code read. Fix: require `verified_email`, and link to an existing password account only after a login to it.
-- ⏳ **A13 — OAuth `state` isn't bound to the browser** (login CSRF). Code read. Fix: an HttpOnly, SameSite=Lax state cookie, compared on callback.
-- ⏳ **A19 — Logout fails open:** `200 logged out` during a Redis outage, and the token still refreshes afterwards. Fix: return the `DEL` error (503).
+**Fault audit 2026-10-19 — findings from this phase** (A9, A12, A13, A19, A22 fixed 2026-12-21 with integration tests on real Postgres and Redis; the rest open. Details in the bullets above and in JIT/Phase2.md Part 4)
+- ✅ **A9 — Refresh rotation is `GET` then `DEL`,** so one token can be accepted several times (up to 5 of 10 concurrent requests). Fix: `GETDEL`, verified with a throwaway build on 2026-10-15 (0 of 150 trials). Phase 4e test #6.
+  ✅ **Fixed 2026-12-21.** `GETDEL`, also for the OAuth state. `TestRefresh_ConcurrentUseSucceedsOnce` went red first on the old code with **10 of 10** acceptances (warm connection pool), then 1 per round over 50 rounds.
+- ✅ **A12 — Google sign-in links to any account with the same email,** without checking Google's `verified_email` (pre-account takeover). Code read. Fix: require `verified_email`, and link to an existing password account only after a login to it.
+  ✅ **Fixed 2026-12-21.** `verified_email` must be true (absent counts as false). A Google login never joins an account that has a password: `409` with "sign in with it instead". There is no linking flow yet, so a user who registered with a password can't add Google sign-in.
+- ✅ **A13 — OAuth `state` isn't bound to the browser** (login CSRF). Code read. Fix: an HttpOnly, SameSite=Lax state cookie, compared on callback.
+  ✅ **Fixed 2026-12-21.** `hv_oauth_state` (HttpOnly, SameSite=Lax, path `/api/v1/auth/google`, 10 min, `Secure` outside development), compared in constant time and cleared after use. A callback without it gets `401` before the service runs.
+- ✅ **A19 — Logout fails open:** `200 logged out` during a Redis outage, and the token still refreshes afterwards. Fix: return the `DEL` error (503).
+  ✅ **Fixed 2026-12-21.** New `ErrUnavailable` → `503`, with the cause (internal host names) kept out of the body. Verified by stopping Redis under the running API: `503`, then `200` after recovery, and the token no longer refreshes.
 - ⏳ **A20 — Account edge cases:** login timing reveals which emails exist (≈4 ms vs ≈110 ms); concurrent signups → 9 × 500 instead of 409; passwords over 72 bytes → 500; emails are case-sensitive. Fixes: a dummy bcrypt compare on unknown emails; map `23505` on `idx_users_email` to `ErrEmailTaken`; `max=72` bytes; lowercase emails plus a unique index on `lower(email)`.
 - ⏳ **A21 — The email worker and publisher never reconnect after a broker restart,** and `/health` stays ok. Fix: watch `NotifyClose`, redial with backoff, report the broker in a readiness check. Phase 6.
-- ⏳ **A22 — `fetchGoogleProfile` ignores the HTTP status,** so a non-200 can create a user with `email = ""`. Code read. Fix: check the status, and reject an empty email.
+- ✅ **A22 — `fetchGoogleProfile` ignores the HTTP status,** so a non-200 can create a user with `email = ""`. Code read. Fix: check the status, and reject an empty email.
+  ✅ **Fixed 2026-12-21.** Also caps the body at 1 MiB. Both cases were red first: a user was created.
 - ⏳ **A26 — 500s are never logged,** and there's no request log (`respondServiceError`'s `default` drops the error). Fix: log in the `default` branch, plus request-logging middleware with a request ID. Phase 9.
 
 ---
@@ -143,7 +150,9 @@
 **Decisions that mattered most:** ownership check in the service rather than an FK.
 
 **Fault audit 2026-10-19 — findings from this phase**
-- ⏳ **A18 — Deleting a folder doesn't touch its contents.** Reproduced: after `DELETE /folders/:id` → `204`, a file inside it was still downloadable, its subfolder was still readable by ID, and `used_storage` was unchanged. **Open.** Fix: either refuse to delete a non-empty folder, or soft-delete the subtree (recursive CTE) and its files in one transaction, refunding their quota.
+- ✅ **A18 — Deleting a folder doesn't touch its contents.** Reproduced: after `DELETE /folders/:id` → `204`, a file inside it was still downloadable, its subfolder was still readable by ID, and `used_storage` was unchanged. **Open.** Fix: either refuse to delete a non-empty folder, or soft-delete the subtree (recursive CTE) and its files in one transaction, refunding their quota.
+  ✅ **Fixed 2026-12-21.** Cascade, but **not in one transaction**: stored bytes can't be rolled back, so a rollback after the third of five byte deletes would revive two file rows whose bytes are gone. Each file goes through the existing single-file delete (its own transaction); the folders are soft-deleted last, under `FOR UPDATE` on the subtree (recursive CTE), only once no file is left. Uploads and new subfolders take `FOR SHARE` on their folder inside their transaction, so they either land first and get deleted, or are refused with 404. A failure leaves a smaller, consistent folder; retrying finishes it. Tests: subtree + quota + shared bytes kept, other user 404, store failing on the third delete, 40 rounds of racing uploads/subfolders (each mutation of the locking turns it red). Rows orphaned by the old bug before this fix are not cleaned up.
+  - ✅ **A35 (new) — Rename could bring a deleted folder back.** `Update` used GORM `Save`; when its UPDATE matches no row (the folder was deleted after it was read), Save falls back to `INSERT … ON CONFLICT DO UPDATE` and the row returns. Now a one-column `UPDATE … WHERE user_id = ?` that reports `ErrNotFound`. Found while fixing A18; test `TestRenameFolder_DoesNotBringBackADeletedFolder`.
 - ⏳ **A23 — There's no endpoint that lists files** (third bullet above). **Open.** Fix: `GET /folders/:id/files` and `GET /files?folder_id=` on top of `ListByFolder`, with pagination.
 
 ---
@@ -248,34 +257,35 @@
 | A6 | Quota driven negative (charge ≠ refund) | 4b | run | ✅ charge `StorageObject.Size` |
 | A7 | Quota check-then-act race (300/100) | 1 / 4a | run | ✅ conditional `UPDATE` (`ReserveStorage`) |
 | A8 | `int64` overflow in the quota check | 4a | run | ✅ 5 GiB cap + transaction |
-| A9 | Refresh rotation `GET`+`DEL` race | 2 | run | ⏳ `GETDEL` (4e) |
+| A9 | Refresh rotation `GET`+`DEL` race | 2 | run | ✅ `GETDEL` (2026-12-21) |
 | A10 | Stored XSS via uploader-controlled Content-Type | 4a | run | ✅ octet-stream + attachment |
-| A11 | Dev Compose exposed (Redis no password, `0.0.0.0`) | 0 | run | ⏳ |
-| A12 | OAuth links by unverified email | 2 | code | ⏳ |
-| A13 | OAuth state not browser-bound | 2 | code | ⏳ |
+| A11 | Dev Compose exposed (Redis no password, `0.0.0.0`) | 0 | run | ✅ loopback ports + `requirepass` (2026-12-21) |
+| A12 | OAuth links by unverified email | 2 | code | ✅ `verified_email` + never join a password account (2026-12-21) |
+| A13 | OAuth state not browser-bound | 2 | code | ✅ state cookie (2026-12-21) |
 | A14 | Concurrent first confirms → 500 | 4b | run | ✅ `ON CONFLICT` upsert |
 | A15 | `DecrementRefCount` UPDATE-then-SELECT race | 1 | run | ✅ `UPDATE … RETURNING` in a transaction |
 | A16 | `init-upload` existence oracle | 4b | run | ✅ (with A2) |
 | A17 | Checksum case not normalised; `0x` accepted | 4b | run | ✅ `normalizeChecksum` |
-| A18 | Folder delete doesn't cascade | 3 | run | ⏳ |
-| A19 | Logout fails open | 2 | run | ⏳ |
+| A18 | Folder delete doesn't cascade | 3 | run | ✅ per-file deletes, folders last under locks (2026-12-21) |
+| A19 | Logout fails open | 2 | run | ✅ `503` (2026-12-21) |
 | A20 | Login timing, signup race, 72-byte passwords, email case | 2 | run | ⏳ |
 | A21 | Worker/publisher never reconnect | 2 | run | ⏳ (6) |
-| A22 | Google profile status ignored | 2 | code | ⏳ |
+| A22 | Google profile status ignored | 2 | code | ✅ status + empty email checked (2026-12-21) |
 | A23 | No endpoint lists files | 3 | code | ⏳ |
 | A24 | Presigned URLs use the internal S3 host | 4a | code | ⏳ |
-| A25 | Unused config, placeholder secrets accepted | 0 | code | ⏳ |
+| A25 | Unused config, placeholder secrets accepted | 0 | code | ✅ `checkSecret` (2026-12-21) |
 | A26 | 500s never logged, no request log | 2 | run | ⏳ (9) |
 | A27 | No body limit; all proxies trusted | 0 | code | ⏳ (7) |
 | A28 | `IncrementRefCount` ignored `RowsAffected` | 1 | code | ✅ replaced by the upsert |
 | A29 | Dev SQL log prints password hashes | 0 | code | ⏳ |
 | A30 | Unpinned images | 0 | code | ⏳ |
 | A31 | Share-link repo not user-scoped | 1 | code | ⏳ (before 5) |
-| A32 | No automated tests | — | — | ⏳ (4e) |
+| A32 | No automated tests | — | — | 🔨 started 2026-12-21: testcontainers harness + 23 tests on auth, OAuth, config and folders; the Phase 4e file tests are still to write |
 | A33 | Cross-tenant copy via `x-amz-copy-source` on the presigned PUT | 4b | run | ✅ opaque HMAC object key (2026-11-08) |
-| A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ✅ deps bumped (2026-11-08); toolchain go1.26.11 + quic-go v0.59.1, govulncheck 0 reachable (2026-12-07) |
+| A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ✅ deps bumped (2026-11-08); toolchain go1.26.11 + quic-go v0.59.1, govulncheck 0 reachable (2026-12-07); go 1.26.12 + x/net v0.64.0 for three new net/http advisories (2026-12-21) |
+| A35 | Rename resurrects a deleted folder (GORM `Save` falls back to an upsert) | 3 | run | ✅ one-column `UPDATE` (2026-12-21) |
 
-**Totals:** 16 fixed, 18 open (A1–A34).
+**Totals:** 25 fixed, 10 open (A1–A35); A32 in progress.
 
 ## Follow-up fault audit (2026-11-08)
 

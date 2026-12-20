@@ -15,6 +15,9 @@ type FileRepository interface {
 	// userID scoping prevents users from accessing each other's files.
 	FindByID(ctx context.Context, id, userID uuid.UUID) (*models.File, error)
 	ListByFolder(ctx context.Context, userID uuid.UUID, folderID *uuid.UUID) ([]models.File, error)
+	// ListIDsInFolders returns the IDs of the live files directly inside any
+	// of the given folders.
+	ListIDsInFolders(ctx context.Context, userID uuid.UUID, folderIDs []uuid.UUID) ([]uuid.UUID, error)
 	Delete(ctx context.Context, id, userID uuid.UUID) error
 	// UserHasLiveCopy reports whether userID owns a (not deleted) file whose
 	// bytes have this checksum.
@@ -27,6 +30,16 @@ type FileRepository interface {
 type fileRepo struct {
 	db *gorm.DB
 }
+
+func (r *fileRepo) ListIDsInFolders(ctx context.Context, userID uuid.UUID, folderIDs []uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := dbFromContext(ctx, r.db).WithContext(ctx).
+		Model(&models.File{}).
+		Where("user_id = ? AND folder_id IN ?", userID, folderIDs).
+		Pluck("id", &ids).Error
+	return ids, err
+}
+
 // constructor / factory 
 func NewFileRepository(db *gorm.DB) FileRepository {
 	return &fileRepo{db: db}

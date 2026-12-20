@@ -37,10 +37,9 @@ type RedisConfig struct {
 }
 
 type JWTConfig struct {
-	AccessSecret  string
-	RefreshSecret string
-	AccessTTL     int // minutes
-	RefreshTTL    int // days
+	AccessSecret string
+	AccessTTL    int // minutes
+	RefreshTTL   int // days
 }
 
 type S3Config struct {
@@ -49,7 +48,6 @@ type S3Config struct {
 	SecretAccessKey string
 	Bucket          string
 	Region          string
-	UseSSL          bool
 	KeySecret       string
 }
 
@@ -94,10 +92,9 @@ func Load() (*Config, error) {
 			DB:       viper.GetInt("redis.db"),
 		},
 		JWT: JWTConfig{
-			AccessSecret:  viper.GetString("jwt.access_secret"),
-			RefreshSecret: viper.GetString("jwt.refresh_secret"),
-			AccessTTL:     viper.GetInt("jwt.access_ttl"),
-			RefreshTTL:    viper.GetInt("jwt.refresh_ttl"),
+			AccessSecret: viper.GetString("jwt.access_secret"),
+			AccessTTL:    viper.GetInt("jwt.access_ttl"),
+			RefreshTTL:   viper.GetInt("jwt.refresh_ttl"),
 		},
 		S3: S3Config{
 			Endpoint:        viper.GetString("s3.endpoint"),
@@ -105,7 +102,6 @@ func Load() (*Config, error) {
 			SecretAccessKey: viper.GetString("s3.secret_access_key"),
 			Bucket:          viper.GetString("s3.bucket"),
 			Region:          viper.GetString("s3.region"),
-			UseSSL:          viper.GetBool("s3.use_ssl"),
 			KeySecret:       viper.GetString("s3.key_secret"),
 		},
 		RabbitMQ: RabbitMQConfig{
@@ -129,14 +125,27 @@ func validate(cfg *Config) error {
 	if cfg.Database.DSN == "" {
 		return fmt.Errorf("DATABASE_DSN is required")
 	}
-	if cfg.JWT.AccessSecret == "" {
-		return fmt.Errorf("JWT_ACCESS_SECRET is required")
+	if err := checkSecret("JWT_ACCESS_SECRET", cfg.JWT.AccessSecret); err != nil {
+		return err
 	}
-	if cfg.JWT.RefreshSecret == "" {
-		return fmt.Errorf("JWT_REFRESH_SECRET is required")
-	}
-	if cfg.S3.KeySecret == "" {
-		return fmt.Errorf("S3_KEY_SECRET is required (derives the opaque object key)")
+	return checkSecret("S3_KEY_SECRET", cfg.S3.KeySecret)
+}
+
+// minSecretLen is 32 because both secrets key HMAC-SHA256, whose output is 32
+// bytes; a shorter key is the easiest part to guess offline.
+const minSecretLen = 32
+
+// checkSecret refuses to start with a missing, short or .env.example secret.
+// The example values are public, so anyone could sign tokens with them. The
+// error never includes the value.
+func checkSecret(name, value string) error {
+	switch {
+	case value == "":
+		return fmt.Errorf("%s is required", name)
+	case strings.HasPrefix(value, "change-me"):
+		return fmt.Errorf("%s is still the .env.example placeholder: generate one with `openssl rand -hex 32`", name)
+	case len(value) < minSecretLen:
+		return fmt.Errorf("%s must be at least %d characters: generate one with `openssl rand -hex 32`", name, minSecretLen)
 	}
 	return nil
 }
