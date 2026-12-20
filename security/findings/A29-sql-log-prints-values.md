@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Medium | Logging | Fault audit, 2026-10-19 | Code read | 2026-12-21 | 3194c19 | local branch `fixes/remaining-audit`, not pushed yet |
+| Medium | Logging | Fault audit, 2026-10-19 | Code read | 2026-12-21 | 3194c19 | merged into `main`, pushed |
 
 ## The flaw
 

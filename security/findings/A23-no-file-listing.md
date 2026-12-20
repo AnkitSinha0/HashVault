@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Missing feature | Files | Fault audit, 2026-10-19 | Code read | 2026-12-21 | a40d9b4 | local branch `fixes/remaining-audit`, not pushed yet |
+| Missing feature | Files | Fault audit, 2026-10-19 | Code read | 2026-12-21 | a40d9b4 | merged into `main`, pushed |
 
 ## The flaw
 

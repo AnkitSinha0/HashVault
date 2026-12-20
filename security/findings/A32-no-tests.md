@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Test gap | Tests | Fault audit, 2026-10-19 | Code read | 2026-12-21 | cfbcaf8 | local branch `fixes/remaining-audit`, not pushed yet |
+| Test gap | Tests | Fault audit, 2026-10-19 | Code read | 2026-12-21 | cfbcaf8 | merged into `main`, pushed |
 
 ## The flaw
 

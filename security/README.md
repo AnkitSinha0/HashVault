@@ -13,8 +13,7 @@ Every security flaw and bug found in HashVault's audits, with what was wrong, ho
 
 ## Where the fixes are
 
-- Findings marked `main` are merged and pushed to GitHub.
-- Findings marked **branch** are on the local branch `fixes/remaining-audit`, not merged or pushed yet: A20, A21, A23, A24, A26, A27, A29, A30, A31, A32, A36, A37.
+All fixes are merged into `main` and pushed. The last batch landed in merge `2af8ccb` on 2026-12-21.
 
 ## All findings
 
@@ -39,24 +38,24 @@ Every security flaw and bug found in HashVault's audits, with what was wrong, ho
 | [A17](findings/A17-checksum-not-normalised.md) | Checksums weren't normalised | Low | Uploads | Reproduced | 2026-10-21 | `main` |
 | [A18](findings/A18-folder-delete-no-cascade.md) | A deleted folder left its files downloadable | Medium | Folders | Reproduced | 2026-12-21 | `main` |
 | [A19](findings/A19-logout-fails-open.md) | Logout reported success while Redis was down | Medium | Auth | Reproduced | 2026-12-21 | `main` |
-| [A20](findings/A20-login-timing-signup-race.md) | Login timing, signup race, long passwords, email case | Medium | Auth | Reproduced | 2026-12-21 | branch |
-| [A21](findings/A21-rabbitmq-no-reconnect.md) | No recovery after a RabbitMQ restart | Medium | Queue | Reproduced | 2026-12-21 | branch |
+| [A20](findings/A20-login-timing-signup-race.md) | Login timing, signup race, long passwords, email case | Medium | Auth | Reproduced | 2026-12-21 | `main` |
+| [A21](findings/A21-rabbitmq-no-reconnect.md) | No recovery after a RabbitMQ restart | Medium | Queue | Reproduced | 2026-12-21 | `main` |
 | [A22](findings/A22-google-profile-status.md) | A Google error page could create a user with no email | Low | OAuth | Code read | 2026-12-21 | `main` |
-| [A23](findings/A23-no-file-listing.md) | No endpoint listed files | Missing feature | Files | Code read | 2026-12-21 | branch |
-| [A24](findings/A24-internal-presign-host.md) | Download links pointed at an internal host | Missing feature | Storage | Code read | 2026-12-21 | branch |
+| [A23](findings/A23-no-file-listing.md) | No endpoint listed files | Missing feature | Files | Code read | 2026-12-21 | `main` |
+| [A24](findings/A24-internal-presign-host.md) | Download links pointed at an internal host | Missing feature | Storage | Code read | 2026-12-21 | `main` |
 | [A25](findings/A25-weak-secrets-accepted.md) | Example secrets accepted at startup | Medium | Config | Code read | 2026-12-21 | `main` |
-| [A26](findings/A26-500s-not-logged.md) | 500 errors were never logged | Low | Logging | Reproduced | 2026-12-21 | branch |
-| [A27](findings/A27-body-limit-trusted-proxies.md) | Unbounded request bodies, spoofable client IP | Medium | HTTP | Code read | 2026-12-21 | branch |
+| [A26](findings/A26-500s-not-logged.md) | 500 errors were never logged | Low | Logging | Reproduced | 2026-12-21 | `main` |
+| [A27](findings/A27-body-limit-trusted-proxies.md) | Unbounded request bodies, spoofable client IP | Medium | HTTP | Code read | 2026-12-21 | `main` |
 | [A28](findings/A28-refcount-rows-affected.md) | IncrementRefCount ignored RowsAffected | Medium | Uploads | Code read | 2026-10-21 | `main` |
-| [A29](findings/A29-sql-log-prints-values.md) | SQL log printed password hashes and emails | Medium | Logging | Code read | 2026-12-21 | branch |
-| [A30](findings/A30-unpinned-images.md) | Unpinned Docker images | Low | Docker Compose | Code read | 2026-12-21 | branch |
-| [A31](findings/A31-share-links-unscoped.md) | Share links not scoped to their owner | Medium | Share links | Code read | 2026-12-21 | branch |
-| [A32](findings/A32-no-tests.md) | No automated tests for uploads and deletes | Test gap | Tests | Code read | 2026-12-21 | branch |
+| [A29](findings/A29-sql-log-prints-values.md) | SQL log printed password hashes and emails | Medium | Logging | Code read | 2026-12-21 | `main` |
+| [A30](findings/A30-unpinned-images.md) | Unpinned Docker images | Low | Docker Compose | Code read | 2026-12-21 | `main` |
+| [A31](findings/A31-share-links-unscoped.md) | Share links not scoped to their owner | Medium | Share links | Code read | 2026-12-21 | `main` |
+| [A32](findings/A32-no-tests.md) | No automated tests for uploads and deletes | Test gap | Tests | Code read | 2026-12-21 | `main` |
 | [A33](findings/A33-copy-source-theft.md) | Another user's file copied through the upload URL | High | Uploads | Reproduced | 2026-11-08 | `main` |
 | [A34](findings/A34-vulnerable-dependencies.md) | Known-vulnerable dependencies and Go toolchain | Medium | Dependencies | govulncheck | 2026-12-21 | `main` |
 | [A35](findings/A35-rename-resurrects-folder.md) | Renaming could bring a deleted folder back | Low | Folders | Code read | 2026-12-21 | `main` |
-| [A36](findings/A36-shutdown-drops-email.md) | Shutdown closed RabbitMQ before the last requests finished | Low | Queue | Code read | 2026-12-21 | branch |
-| [A37](findings/A37-worker-logs-emails.md) | The email worker logged users' email addresses | Low | Logging | Code read | 2026-12-21 | branch |
+| [A36](findings/A36-shutdown-drops-email.md) | Shutdown closed RabbitMQ before the last requests finished | Low | Queue | Code read | 2026-12-21 | `main` |
+| [A37](findings/A37-worker-logs-emails.md) | The email worker logged users' email addresses | Low | Logging | Code read | 2026-12-21 | `main` |
 
 **How found:** *Reproduced* means shown against a running system; *Code read* means found by reading the code; *govulncheck* is the Go vulnerability scanner.
 

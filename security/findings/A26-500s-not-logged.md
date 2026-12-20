@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Low | Logging | Fault audit, 2026-10-19 | Reproduced | 2026-12-21 | a6e4b2d | local branch `fixes/remaining-audit`, not pushed yet |
+| Low | Logging | Fault audit, 2026-10-19 | Reproduced | 2026-12-21 | a6e4b2d | merged into `main`, pushed |
 
 ## The flaw
 

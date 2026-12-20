@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Medium | HTTP | Fault audit, 2026-10-19 | Code read | 2026-12-21 | 5e63cff | local branch `fixes/remaining-audit`, not pushed yet |
+| Medium | HTTP | Fault audit, 2026-10-19 | Code read | 2026-12-21 | 5e63cff | merged into `main`, pushed |
 
 ## The flaw
 

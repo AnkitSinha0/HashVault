@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Low | Queue | Found while fixing A21 | Code read | 2026-12-21 | 6306969 | local branch `fixes/remaining-audit`, not pushed yet |
+| Low | Queue | Found while fixing A21 | Code read | 2026-12-21 | 6306969 | merged into `main`, pushed |
 
 ## The flaw
 

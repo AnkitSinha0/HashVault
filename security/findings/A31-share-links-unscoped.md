@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Medium | Share links | Fault audit, 2026-10-19 | Code read | 2026-12-21 | 1c8d5cb | local branch `fixes/remaining-audit`, not pushed yet |
+| Medium | Share links | Fault audit, 2026-10-19 | Code read | 2026-12-21 | 1c8d5cb | merged into `main`, pushed |
 
 ## The flaw
 

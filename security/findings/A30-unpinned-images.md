@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Low | Docker Compose | Fault audit, 2026-10-19 | Code read | 2026-12-21 | be8c8a8 | local branch `fixes/remaining-audit`, not pushed yet |
+| Low | Docker Compose | Fault audit, 2026-10-19 | Code read | 2026-12-21 | be8c8a8 | merged into `main`, pushed |
 
 ## The flaw
 

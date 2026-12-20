@@ -4,7 +4,7 @@
 
 | Severity | Area | Found by | How found | Fixed | Commit | Where |
 |---|---|---|---|---|---|---|
-| Missing feature | Storage | Fault audit, 2026-10-19 | Code read | 2026-12-21 | b086a78 | local branch `fixes/remaining-audit`, not pushed yet |
+| Missing feature | Storage | Fault audit, 2026-10-19 | Code read | 2026-12-21 | b086a78 | merged into `main`, pushed |
 
 ## The flaw
 
