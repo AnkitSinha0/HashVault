@@ -71,6 +71,7 @@ func Setup(r *gin.Engine, h Handlers, jwt *appjwt.Manager) {
 
 	files := protected.Group("/files")
 	{
+		files.GET("", h.Files.List)
 		files.POST("/init-upload", h.Files.InitUpload)
 		files.POST("/confirm", h.Files.Confirm)
 		files.GET("/:id/download", h.Files.Download)

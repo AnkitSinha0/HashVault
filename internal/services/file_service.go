@@ -29,6 +29,72 @@ type FileService interface {
 	ConfirmUpload(ctx context.Context, userID uuid.UUID, req dto.ConfirmUploadRequest) (*dto.FileResponse, error)
 	Download(ctx context.Context, userID, fileID uuid.UUID) (*dto.DownloadResponse, error)
 	Delete(ctx context.Context, userID, fileID uuid.UUID) error
+	// List returns one page of the files directly in folderID (nil = the
+	// root). cursor is "" for the first page, then the previous NextCursor.
+	List(ctx context.Context, userID uuid.UUID, folderID *uuid.UUID, cursor string, limit int) (*dto.FileListResponse, error)
+}
+
+const (
+	DefaultPageSize = 100
+	MaxPageSize     = 500
+)
+
+func (s *fileService) List(ctx context.Context, userID uuid.UUID, folderID *uuid.UUID, cursor string, limit int) (*dto.FileListResponse, error) {
+	if limit <= 0 {
+		limit = DefaultPageSize
+	}
+	limit = min(limit, MaxPageSize)
+	after, err := decodeCursor(cursor)
+	if err != nil {
+		return nil, err
+	}
+	// Listing a folder that isn't yours is a 404, the same as opening it.
+	if err := s.checkFolderOwnership(ctx, userID, folderID); err != nil {
+		return nil, err
+	}
+
+	// One extra row says whether another page exists, without a COUNT.
+	files, err := s.files.ListPage(ctx, userID, folderID, after, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	resp := &dto.FileListResponse{Files: make([]dto.FileResponse, 0, min(len(files), limit))}
+	for i := range files {
+		if i == limit {
+			last := files[limit-1]
+			resp.NextCursor = encodeCursor(repositories.PageCursor{Name: last.FileName, ID: last.ID})
+			break
+		}
+		f := files[i]
+		resp.Files = append(resp.Files, dto.FileResponse{
+			ID: f.ID, FolderID: f.FolderID, FileName: f.FileName, MimeType: f.MimeType,
+			Size: f.StorageObject.Size, CreatedAt: f.CreatedAt,
+		})
+	}
+	return resp, nil
+}
+
+// The cursor is opaque to clients: base64 of the last file's ID and name. It
+// only says where to continue; the owner check still runs on every page, so a
+// forged cursor can't reach anyone else's files.
+func encodeCursor(c repositories.PageCursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(c.ID.String() + ":" + c.Name))
+}
+
+func decodeCursor(s string) (*repositories.PageCursor, error) {
+	if s == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, ErrInvalidCursor
+	}
+	idPart, name, ok := strings.Cut(string(raw), ":")
+	id, err := uuid.Parse(idPart)
+	if !ok || err != nil {
+		return nil, ErrInvalidCursor
+	}
+	return &repositories.PageCursor{Name: name, ID: id}, nil
 }
 
 type fileService struct {
