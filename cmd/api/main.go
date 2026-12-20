@@ -110,7 +110,7 @@ func main() {
 	routes.Setup(r, routes.Handlers{
 		Health:  handlers.NewHealthHandler(),
 		Auth:    handlers.NewAuthHandler(authSvc),
-		OAuth:   handlers.NewOAuthHandler(oauthSvc),
+		OAuth:   handlers.NewOAuthHandler(oauthSvc, cfg.Server.Env != "development"),
 		Folders: handlers.NewFolderHandler(folderSvc),
 		Files:   handlers.NewFileHandler(fileSvc),
 	}, jwtManager)

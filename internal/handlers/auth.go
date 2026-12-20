@@ -79,6 +79,9 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 		return
 	}
 
-	_ = h.auth.Logout(c.Request.Context(), req.RefreshToken)
+	if err := h.auth.Logout(c.Request.Context(), req.RefreshToken); err != nil {
+		respondServiceError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "logged out"})
 }
