@@ -20,10 +20,19 @@ type FakeStore struct {
 	// failAfter makes DeleteObject fail once this many deletes succeeded.
 	// Negative means never.
 	failAfter int
+	// deletes counts successful DeleteObject calls per key.
+	deletes map[string]int
 }
 
 func NewFakeStore() *FakeStore {
-	return &FakeStore{objects: map[string]storage.ObjectInfo{}, failAfter: -1}
+	return &FakeStore{objects: map[string]storage.ObjectInfo{}, failAfter: -1, deletes: map[string]int{}}
+}
+
+// Deletes reports how many times key was deleted.
+func (s *FakeStore) Deletes(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deletes[key]
 }
 
 // Put stands in for the client's upload to its presigned URL.
@@ -87,6 +96,7 @@ func (s *FakeStore) DeleteObject(_ context.Context, key string) error {
 		s.failAfter--
 	}
 	delete(s.objects, key)
+	s.deletes[key]++
 	return nil
 }
 
