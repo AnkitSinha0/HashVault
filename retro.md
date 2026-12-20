@@ -132,6 +132,8 @@
   ✅ **Fixed 2026-12-21 (second batch).** A dummy bcrypt comparison for unknown and Google-only accounts (measured after: 128 ms vs 128 ms, before: 1 ms vs 107 ms); `users.Create` maps SQLSTATE 23505 to `ErrDuplicate` → 409; over 72 **bytes** → 400 (counted in bytes: 37 × `é` is 74 bytes); emails lowercased + trimmed, and a unique index on `lower(email)` (`AutoMigrate` creates it; it fails loudly if two existing users differ only in case). All four tests failed on the old code first.
 - ✅ **A21 — The email worker and publisher never reconnect after a broker restart,** and `/health` stays ok. Fix: watch `NotifyClose`, redial with backoff, report the broker in a readiness check. Phase 6.
   ✅ **Fixed 2026-12-21 (second batch).** `queue.Broker` supervises the connection (`NotifyClose`, redial with backoff 100 ms → 30 s, topology and consumer redeclared). `GET /ready` checks Postgres, Redis and the broker (503 + the failing names). Test: three forced disconnects with `rabbitmqctl close_all_connections`, messages flow after each; with the supervisor disabled it times out. Live API: `/ready` was 503 `["rabbitmq"]` for ~190 ms, then 200. Events published while down are still dropped (no outbox).
+- ✅ **A36 (new) — Shutdown closed RabbitMQ before draining HTTP,** so a signup in flight during the 30 s drain lost its welcome email. Found by reading `main.go` while fixing A21. **Fixed 2026-12-21:** `srv.Shutdown` first, then cancel the broker and `broker.Wait()`. Proven by reading the code only; no automated test (the order lives in `main`).
+- ✅ **A37 (new) — The email worker logged recipients' email addresses** (`zap.String("to", p.Email)`). Found by reading `worker.go` while fixing A21. **Fixed 2026-12-21:** logs the user ID instead (no identifier for OTP mail). End-to-end run: 2 welcome emails handled, 0 occurrences of the account's email in the whole API log.
 - ✅ **A22 — `fetchGoogleProfile` ignores the HTTP status,** so a non-200 can create a user with `email = ""`. Code read. Fix: check the status, and reject an empty email.
   ✅ **Fixed 2026-12-21.** Also caps the body at 1 MiB. Both cases were red first: a user was created.
 - ✅ **A26 — 500s are never logged,** and there's no request log (`respondServiceError`'s `default` drops the error). Fix: log in the `default` branch, plus request-logging middleware with a request ID. Phase 9.
@@ -293,8 +295,10 @@
 | A33 | Cross-tenant copy via `x-amz-copy-source` on the presigned PUT | 4b | run | ✅ opaque HMAC object key (2026-11-08) |
 | A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ✅ deps bumped (2026-11-08); toolchain go1.26.11 + quic-go v0.59.1, govulncheck 0 reachable (2026-12-07); go 1.26.12 + x/net v0.64.0 for three new net/http advisories (2026-12-21) |
 | A35 | Rename resurrects a deleted folder (GORM `Save` falls back to an upsert) | 3 | run | ✅ one-column `UPDATE` (2026-12-21) |
+| A36 | Shutdown closed RabbitMQ before HTTP drained | 0 | code | ✅ broker closes after `srv.Shutdown` (2026-12-21) |
+| A37 | Email worker logged recipients' addresses | 2 | code | ✅ user ID only (2026-12-21) |
 
-**Totals:** 35 fixed, 0 open (A1–A35), 2026-12-21. Still owed as defence in depth: a down-scoped upload credential (A33), and an outbox for events published while the broker is down (A21).
+**Totals:** 37 fixed, 0 open (A1–A37), 2026-12-21. One page per finding, with how it was found and proven: [`security/`](security/README.md). Still owed as defence in depth: a down-scoped upload credential (A33), and an outbox for events published while the broker is down (A21).
 
 ## Follow-up fault audit (2026-11-08)
 

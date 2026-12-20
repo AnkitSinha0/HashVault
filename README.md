@@ -307,7 +307,7 @@ The full log, with alternatives and *"would flip if"* conditions, is in [`Decisi
 
 ### Security fixes
 
-Every finding of the 2026-10-19 fault audit and its follow-ups (35 in all) is fixed, each with a test that fails when the fix is taken out. The list, with how each was found and proven, is in [`retro.md`](retro.md#fault-audit-index-2026-10-19). Highlights: dedup that trusted the client's hash, a server-side copy that could read another user's file, refresh tokens that worked more than once, Google sign-in that could take over an account, and folder deletes that left files downloadable.
+Every finding of the 2026-10-19 fault audit and its follow-ups (37 in all) is fixed. **[`security/`](security/README.md)** has one page per finding: the flaw, how it was found, the fix, and how the fix was proven. Highlights: dedup that trusted the client's hash, a server-side copy that could read another user's file, refresh tokens that worked more than once, Google sign-in that could take over an account, and folder deletes that left files downloadable.
 
 Still owed as defence in depth: an upload credential that can only write `staging/`, and an outbox so events sent while RabbitMQ is down aren't lost.
 
