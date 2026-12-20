@@ -41,6 +41,7 @@ func NewEngine(trustedProxies []string, log *zap.Logger) (*gin.Engine, error) {
 
 func Setup(r *gin.Engine, h Handlers, jwt *appjwt.Manager) {
 	r.GET("/health", h.Health.Check)
+	r.GET("/ready", h.Health.Ready)
 
 	v1 := r.Group("/api/v1")
 

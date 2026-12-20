@@ -24,6 +24,7 @@ type UserRepository interface {
 type userRepo struct {
 	db *gorm.DB
 }
+
 //constuctor (constructs the ready to use object) :)
 func NewUserRepository(db *gorm.DB) UserRepository {
 	return &userRepo{db: db}
@@ -45,15 +46,16 @@ func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User,
 	}
 	return &user, err
 }
-//*models.user is a pointer and pointers can be nil so thats why we have 
-// return value as *models.user not models.User cause struct can't be nil 
+
+//*models.user is a pointer and pointers can be nil so thats why we have
+// return value as *models.user not models.User cause struct can't be nil
 // and we chose to have return as nil or the actual user object
 
-// why &user not user because we creatd the user object and we are giving gorm 
-// the address of that object to be filled 
+// why &user not user because we creatd the user object and we are giving gorm
+// the address of that object to be filled
 // var ErrNotFound = errors.New("not found")
 // why ErrNotFound ; cause we dont want to leak gorm specific repositry level error
-// to our service layer 
+// to our service layer
 // “This was not a normal not-found case. Something else actually went wrong with the DB/query.”
 // So repo just passes the error upward.
 // Problem: if we returned error
@@ -70,13 +72,12 @@ func (r *userRepo) FindByID(ctx context.Context, id uuid.UUID) (*models.User, er
 	}
 	return &user, err
 }
-// Model(&models.user{}) 
+
+// Model(&models.user{})
 // Important: this does not mean we are updating this specific Go object.
 // This empty struct is just used to tell GORM which model/table to target.
 // So it’s basically:
 // use the users table
-
-
 
 // IMPORTANT WHY NOT FETCH AND MODIFY ?
 // BECAUSE 2 DB OPERATION
