@@ -222,6 +222,9 @@
 - ✅ **A16 — `init-upload` told anyone whether *any* user stored a file.** **Fixed 2026-10-21** with A2: `deduplicated: true` now only reflects the caller's own files.
 - ✅ **A17 — Checksums weren't normalised.** The same bytes with an uppercase hash became a second object, and the `hexadecimal` validator also accepted a `0x` prefix. **Fixed 2026-10-21:** `normalizeChecksum` lowercases and requires `^[0-9a-f]{64}$`. Evidence: uppercase → `deduplicated: true` for its owner; `0x…` → `400`.
 
+- ✅ **A33 (found 2026-11-08) — Cross-tenant theft via server-side copy on the presigned PUT.** The upload PUT signs only Content-Length + the checksum header, so it does not forbid `x-amz-copy-source`. Because content lived at the guessable key `objects/{sha256}`, an attacker who knew only a victim’s hash could init-upload, PUT with `x-amz-copy-source: /hashvault/objects/{hash}` and an empty body (MinIO copies the victim’s real bytes into the attacker’s staging key), then confirm (the staged SHA-256 now matches) and download it. This is A2’s theft again, through the *upload* path instead of the dedup skip. Reproduced across 4 header variants: `PUT=200 confirm=201 read victim bytes=true`.
+  **Fixed 2026-11-08:** object keys are opaque — `objects/{HMAC-SHA256(S3_KEY_SECRET, checksum)}` instead of `objects/{checksum}`. A known hash can no longer name another user’s object, so `x-amz-copy-source` points at a nonexistent key. Still deterministic, so dedup is intact. New required env var `S3_KEY_SECRET`. Evidence after fix: all 4 variants → `PUT=404 NoSuchKey`, confirm `422`; the 13 earlier fixes still hold. Defence-in-depth still owed: presign with a storage credential scoped to `PutObject staging/*` and no `GetObject objects/*`. See Decisions.md 2026-11-08.
+
 **Introduced by the fixes (2026-10-21), accepted for now**
 - Two users with the same file now each upload it once (bandwidth). Storage is still shared. That's the trade-off of possession-scoped dedup.
 - **The upload API changed.** Clients must send `x-amz-checksum-sha256` (returned in `upload_headers`); a client that doesn't gets `422` at confirm.
@@ -269,5 +272,35 @@
 | A30 | Unpinned images | 0 | code | ⏳ |
 | A31 | Share-link repo not user-scoped | 1 | code | ⏳ (before 5) |
 | A32 | No automated tests | — | — | ⏳ (4e) |
+| A33 | Cross-tenant copy via `x-amz-copy-source` on the presigned PUT | 4b | run | ✅ opaque HMAC object key (2026-11-08) |
+| A34 | Known-vulnerable deps / Go toolchain (govulncheck) | 0 | run | ✅ deps bumped (2026-11-08); toolchain go1.26.11 + quic-go v0.59.1, govulncheck 0 reachable (2026-12-07) |
 
-**Totals:** 14 fixed, 18 open.
+**Totals:** 16 fixed, 18 open (A1–A34).
+
+## Follow-up fault audit (2026-11-08)
+
+Re-verified the 2026-10-21 fixes and attacked the upload path from new angles,
+against a throwaway loopback-only `hvaudit` stack (same images). Tools: `go
+build/vet/test`, `gofmt`, `staticcheck` (clean), `gosec` (0 issues), `govulncheck`,
+a git-history secret scan (nothing committed), and two Node probe scripts.
+
+- **All 13 previously-fixed findings still hold** (A1–A8, A10, A14–A17), re-reproduced.
+- **A33 (new, high, fixed):** `x-amz-copy-source` on the presigned PUT let a client
+  server-side-copy another user’s `objects/{hash}` and download it — A2 via the upload
+  path. Fixed with opaque HMAC object keys (`S3_KEY_SECRET`). Recorded under Phase 4b.
+- **A34 (new, medium, partial):** govulncheck flagged 18 reachable advisories. Bumped
+  `amqp091-go 1.12.0→1.14.0`, `x/net 0.56→0.60`, `x/text 0.40→0.42` (clears the module
+  ones). The rest are stdlib CVEs (net/http, crypto/tls, crypto/x509, mime/multipart)
+  that need a Go 1.26.10 toolchain. Add govulncheck to CI (Phase 10).
+- **A25 reminder:** the JWT secrets in the local `.env` are still the `.env.example`
+  placeholders (values not printed). Rotate before any deployment.
+
+Full log: `security-audit-2026-11-08.txt` at the repo root.
+
+**A34 closed (2026-12-07).** Pinned `toolchain go1.26.11` in `go.mod` (the go command
+fetches it automatically with `GOTOOLCHAIN=auto`). Going to 1.26.10 as the audit planned
+was not enough: by now govulncheck also flagged GO-2026-6859 (net/http HTTP/1 server crash,
+MaxBytesReader header race, fixed in 1.26.11) and GO-2026-5676 (quic-go QPACK memory
+exhaustion, reachable through amqp091, fixed in quic-go v0.59.1). After both bumps:
+`go build`/`go vet` clean, govulncheck "Your code is affected by 0 vulnerabilities"
+(3 unreachable module advisories remain). The Phase 10 Dockerfile builder image must use Go 1.26.11+.

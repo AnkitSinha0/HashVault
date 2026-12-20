@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -30,12 +32,13 @@ type FileService interface {
 }
 
 type fileService struct {
-	files   repositories.FileRepository
-	objects repositories.StorageObjectRepository
-	folders repositories.FolderRepository
-	users   repositories.UserRepository
-	store   storage.ObjectStore
-	tx      repositories.TxManager
+	files     repositories.FileRepository
+	objects   repositories.StorageObjectRepository
+	folders   repositories.FolderRepository
+	users     repositories.UserRepository
+	store     storage.ObjectStore
+	tx        repositories.TxManager
+	keySecret []byte
 }
 
 func NewFileService(
@@ -45,8 +48,9 @@ func NewFileService(
 	users repositories.UserRepository,
 	store storage.ObjectStore,
 	tx repositories.TxManager,
+	keySecret []byte,
 ) FileService {
-	return &fileService{files: files, objects: objects, folders: folders, users: users, store: store, tx: tx}
+	return &fileService{files: files, objects: objects, folders: folders, users: users, store: store, tx: tx, keySecret: keySecret}
 }
 
 // InitUpload never hands out a URL for the shared objects/{sha256} key. The
@@ -109,7 +113,7 @@ func (s *fileService) ConfirmUpload(ctx context.Context, userID uuid.UUID, req d
 	var file *models.File
 	var size int64
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
-		obj, inserted, err := s.objects.Upsert(ctx, checksum, contentKey(checksum), req.Size)
+		obj, inserted, err := s.objects.Upsert(ctx, checksum, s.contentKey(checksum), req.Size)
 		if err != nil {
 			return err
 		}
@@ -284,10 +288,15 @@ func checksumBase64(hexSum string) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-// contentKey is content-addressable: identical content always maps to the
-// same key. Only ConfirmUpload writes here, and only verified bytes.
-func contentKey(checksum string) string {
-	return fmt.Sprintf("objects/%s", checksum)
+// contentKey maps content to its object key. The key is HMAC(keySecret,
+// checksum), not the checksum itself, so a client that knows only a hash
+// cannot name another user's object (e.g. as an x-amz-copy-source on its
+// own presigned PUT). Deterministic, so identical content still shares one
+// key. Only ConfirmUpload writes here, and only verified bytes.
+func (s *fileService) contentKey(checksum string) string {
+	mac := hmac.New(sha256.New, s.keySecret)
+	mac.Write([]byte(checksum))
+	return "objects/" + hex.EncodeToString(mac.Sum(nil))
 }
 
 // stagingKey is private to one user, so one user's upload can never touch
