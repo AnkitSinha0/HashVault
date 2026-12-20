@@ -46,7 +46,10 @@ type JWTConfig struct {
 }
 
 type S3Config struct {
-	Endpoint        string
+	Endpoint string
+	// PublicEndpoint is the store's address as clients see it, used only to
+	// sign upload and download URLs. Empty means the same as Endpoint.
+	PublicEndpoint  string
 	AccessKeyID     string
 	SecretAccessKey string
 	Bucket          string
@@ -102,6 +105,7 @@ func Load() (*Config, error) {
 		},
 		S3: S3Config{
 			Endpoint:        viper.GetString("s3.endpoint"),
+			PublicEndpoint:  viper.GetString("s3.public_endpoint"),
 			AccessKeyID:     viper.GetString("s3.access_key_id"),
 			SecretAccessKey: viper.GetString("s3.secret_access_key"),
 			Bucket:          viper.GetString("s3.bucket"),

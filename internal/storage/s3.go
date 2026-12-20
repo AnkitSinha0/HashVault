@@ -43,17 +43,9 @@ func NewS3Client(ctx context.Context, cfg *config.Config) (*S3Client, error) {
 		return nil, fmt.Errorf("loading aws config: %w", err)
 	}
 
-	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
-		if cfg.S3.Endpoint != "" {
-			o.BaseEndpoint = aws.String(cfg.S3.Endpoint)
-			// MinIO requires path-style addressing (bucket.endpoint won't resolve).
-			o.UsePathStyle = true
-		}
-	})
-
 	s3Client := &S3Client{
-		client:  client,
-		presign: s3.NewPresignClient(client),
+		client:  newClient(awsCfg, cfg.S3.Endpoint),
+		presign: newPresigner(awsCfg, cfg.S3.Endpoint, cfg.S3.PublicEndpoint),
 		bucket:  cfg.S3.Bucket,
 	}
 
@@ -65,6 +57,30 @@ func NewS3Client(ctx context.Context, cfg *config.Config) (*S3Client, error) {
 	}
 
 	return s3Client, nil
+}
+
+// newClient talks to the store at endpoint, or to AWS S3 when it's empty.
+func newClient(awsCfg aws.Config, endpoint string) *s3.Client {
+	return s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+		if endpoint != "" {
+			o.BaseEndpoint = aws.String(endpoint)
+			// MinIO requires path-style addressing (bucket.endpoint won't resolve).
+			o.UsePathStyle = true
+		}
+	})
+}
+
+// newPresigner signs URLs for the address clients use, which can differ from
+// the one the API uses (A24): inside Docker the API reaches MinIO at
+// http://minio:9000, a name browsers can't resolve. The host is part of the
+// signature, so the URL can't simply be rewritten afterwards; it must be
+// signed for the public host. Signing needs no network call, so the public
+// address only has to be reachable by clients.
+func newPresigner(awsCfg aws.Config, endpoint, publicEndpoint string) *s3.PresignClient {
+	if publicEndpoint != "" {
+		endpoint = publicEndpoint
+	}
+	return s3.NewPresignClient(newClient(awsCfg, endpoint))
 }
 
 // ensureBucket creates the bucket if it doesn't exist yet — convenient for

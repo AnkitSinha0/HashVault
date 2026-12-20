@@ -236,6 +236,7 @@ Non-secret settings live in [`config.yaml`](config.yaml). Secrets come from the 
 | `S3_KEY_SECRET` | HMAC key that makes object keys unguessable (**required**, same rules) | `openssl rand -hex 32` |
 | `RABBITMQ_URL` | AMQP URL incl. credentials | `amqp://hashvault:hashvault@localhost:5672/` |
 | `S3_ENDPOINT` | MinIO URL; leave empty for AWS S3 | `http://localhost:9000` |
+| `S3_PUBLIC_ENDPOINT` | the store's address as clients see it, when it differs (e.g. the API runs in Docker); presigned URLs are signed for it | same as `S3_ENDPOINT` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | object storage credentials | `hashvault` / `hashvault123` |
 | `OAUTH_GOOGLE_CLIENT_ID` / `_SECRET` | Google sign-in (optional) | – |
 | `SERVER_PORT`, `SERVER_ENV` | listen port; `production` = JSON logs + Gin release mode | `8080`, `development` |
