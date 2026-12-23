@@ -10,6 +10,7 @@
 <img alt="RabbitMQ 3.13" src="https://img.shields.io/badge/RabbitMQ-3.13-FF6600?style=for-the-badge&logo=rabbitmq&logoColor=white"/>
 <img alt="S3 / MinIO" src="https://img.shields.io/badge/S3-MinIO-C72E49?style=for-the-badge&logo=minio&logoColor=white"/>
 <br/>
+<a href="https://github.com/AnkitSinha0/HashVault/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AnkitSinha0/HashVault/actions/workflows/ci.yml/badge.svg?branch=main"/></a>
 <img alt="Status: phase 4e, hardening" src="https://img.shields.io/badge/status-phase_4e_·_hardening-f59e0b?style=flat-square"/>
 <img alt="Architecture: modular monolith" src="https://img.shields.io/badge/architecture-modular_monolith-6366f1?style=flat-square"/>
 <img alt="Upload path: presigned URLs" src="https://img.shields.io/badge/uploads-presigned_URLs-10b981?style=flat-square"/>
