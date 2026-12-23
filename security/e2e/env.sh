@@ -1,0 +1,2 @@
+export SERVER_PORT=28080 SERVER_ENV=development DATABASE_DSN='postgres://hashvault:hashvault@127.0.0.1:25432/hashvault?sslmode=disable' REDIS_ADDR=127.0.0.1:26379 REDIS_PASSWORD=e2e-redis-pass RABBITMQ_URL=amqp://hashvault:hashvault@127.0.0.1:25672/ S3_ENDPOINT=http://localhost:29000 S3_PUBLIC_ENDPOINT=http://127.0.0.1:29000 S3_ACCESS_KEY_ID=hashvault S3_SECRET_ACCESS_KEY=hashvault123
+export JWT_ACCESS_SECRET=$(openssl rand -hex 32) S3_KEY_SECRET=$(openssl rand -hex 32)
