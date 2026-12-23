@@ -1,0 +1,4 @@
+# Shell scripts keep Linux line endings on every machine, even with
+# core.autocrlf=true on Windows. Linux bash keeps a trailing \r in values,
+# e.g. REDIS_PASSWORD from security/e2e/env.sh becomes 15 characters.
+*.sh text eol=lf

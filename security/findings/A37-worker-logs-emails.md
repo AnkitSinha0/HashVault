@@ -1,4 +1,4 @@
-[← A36](A36-shutdown-drops-email.md) · [All findings](../README.md)
+[← A36](A36-shutdown-drops-email.md) · [All findings](../README.md) · [A38 →](A38-download-filename-header.md)
 
 # A37: The email worker logged users' email addresses
 
@@ -24,4 +24,4 @@ In the end-to-end run of 2026-12-21, two welcome emails were handled, and the AP
 
 ---
 
-[← A36](A36-shutdown-drops-email.md) · [All findings](../README.md)
+[← A36](A36-shutdown-drops-email.md) · [All findings](../README.md) · [A38 →](A38-download-filename-header.md)
