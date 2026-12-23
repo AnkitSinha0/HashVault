@@ -2,3 +2,7 @@
 # core.autocrlf=true on Windows. Linux bash keeps a trailing \r in values,
 # e.g. REDIS_PASSWORD from security/e2e/env.sh becomes 15 characters.
 *.sh text eol=lf
+
+# Go files too, so gofmt -l on Windows reports what CI on Linux reports;
+# with CRLF it lists every file.
+*.go text eol=lf
