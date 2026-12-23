@@ -1,8 +1,8 @@
 # HashVault security findings
 
-Every security flaw and bug found in HashVault's audits, with what was wrong, how it was found, how it was fixed and how the fix was proven. **All 37 are fixed.**
+Every security flaw and bug found in HashVault's audits, with what was wrong, how it was found, how it was fixed and how the fix was proven. **37 of 38 are fixed; [A38](findings/A38-download-filename-header.md) is open.**
 
-**Severity:** 9 high, 18 medium, 7 low, 2 missing feature, 1 test gap.
+**Severity:** 9 high, 18 medium, 8 low, 2 missing feature, 1 test gap.
 
 ## How to read this
 
@@ -57,6 +57,7 @@ All fixes are merged into `main` and pushed. The last batch landed in merge `2af
 | [A35](findings/A35-rename-resurrects-folder.md) | Renaming could bring a deleted folder back | Low | Folders | Code read | 2026-12-21 | `main` |
 | [A36](findings/A36-shutdown-drops-email.md) | Shutdown closed RabbitMQ before the last requests finished | Low | Queue | Code read | 2026-12-21 | `main` |
 | [A37](findings/A37-worker-logs-emails.md) | The email worker logged users' email addresses | Low | Logging | Code read | 2026-12-21 | `main` |
+| [A38](findings/A38-download-filename-header.md) | Download file names with `=`, `:` or `@` gave an invalid header | Low | Downloads | Code read | Open | not fixed |
 
 **How found:** *Reproduced* means shown against a running system; *Code read* means found by reading the code; *govulncheck* is the Go vulnerability scanner.
 
@@ -69,7 +70,7 @@ All fixes are merged into `main` and pushed. The last batch landed in merge `2af
 | Deletes | [A03](findings/A03-last-delete-breaks-content.md), [A15](findings/A15-refcount-decrement-race.md) |
 | Dependencies | [A34](findings/A34-vulnerable-dependencies.md) |
 | Docker Compose | [A11](findings/A11-dev-stack-exposed.md), [A30](findings/A30-unpinned-images.md) |
-| Downloads | [A10](findings/A10-stored-xss.md) |
+| Downloads | [A10](findings/A10-stored-xss.md), [A38](findings/A38-download-filename-header.md) |
 | Files | [A23](findings/A23-no-file-listing.md) |
 | Folders | [A18](findings/A18-folder-delete-no-cascade.md), [A35](findings/A35-rename-resurrects-folder.md) |
 | HTTP | [A27](findings/A27-body-limit-trusted-proxies.md) |

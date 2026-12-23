@@ -198,6 +198,7 @@
 - ✅ **A10 — The uploader controlled the stored object's Content-Type.** HTML uploaded as `pic.png` with `Content-Type: text/html` was served back as `text/html`, which is stored XSS on the storage origin. **Fixed 2026-10-21:** promotion copies the bytes with `MetadataDirective: REPLACE` and `application/octet-stream`, and the presigned GET forces `ResponseContentType: application/octet-stream` plus `Content-Disposition: attachment; filename*=UTF-8''<name>`. Evidence: the same file now downloads as `application/octet-stream`, as an attachment.
 - ✅ **A24 — Presigned URLs use the S3 endpoint the API sees** (`http://localhost:9000`, or `http://minio:9000` inside Docker), which clients can't reach in a container or production setup. **Open.** Fix: a separate public endpoint for presigning (`S3_PUBLIC_ENDPOINT`), or a CDN/domain in front of the bucket.
   ✅ **Fixed 2026-12-21 (second batch).** `S3_PUBLIC_ENDPOINT` (`s3.public_endpoint`): presigned URLs are signed for it, the API still talks to `S3_ENDPOINT`. The host is inside the signature, so rewriting afterwards wouldn't work. Unit test + live: URLs on `127.0.0.1:29000` while the API used `localhost:29000`, download 200.
+- **A38 (new, 2026-12-23): download file names with `=`, `:` or `@` gave an invalid header.** The A10 fix (`bf742cd`) builds `Content-Disposition` as `filename*=UTF-8''` + `url.PathEscape(name)`, and `PathEscape` leaves those three characters unescaped, which that form forbids. Found while researching fuzz targets for `TESTING.md`; a standalone Go program running the same expression got `mime: invalid media parameter` for `a=b.txt` and `x:y@z.txt` (8 other names parsed). Browsers not tested. Low: at worst the download gets another name, and `application/octet-stream` still keeps A10 closed. **Open.** Proposed fix: `mime.FormatMediaType` in a `contentDisposition` helper, proven by a round-trip fuzz test seen red first. Page: [`security/findings/A38`](security/findings/A38-download-filename-header.md).
 
 ---
 
@@ -297,8 +298,9 @@
 | A35 | Rename resurrects a deleted folder (GORM `Save` falls back to an upsert) | 3 | run | ✅ one-column `UPDATE` (2026-12-21) |
 | A36 | Shutdown closed RabbitMQ before HTTP drained | 0 | code | ✅ broker closes after `srv.Shutdown` (2026-12-21) |
 | A37 | Email worker logged recipients' addresses | 2 | code | ✅ user ID only (2026-12-21) |
+| A38 | Download file names with `=`, `:` or `@` gave an invalid `Content-Disposition` | 4a | code | open: fix proposed (`mime.FormatMediaType`), found 2026-12-23 |
 
-**Totals:** 37 fixed, 0 open (A1–A37), 2026-12-21. One page per finding, with how it was found and proven: [`security/`](security/README.md). Still owed as defence in depth: a down-scoped upload credential (A33), and an outbox for events published while the broker is down (A21).
+**Totals:** 37 fixed, 0 open (A1–A37), 2026-12-21. Since then: A38 open (2026-12-23), so 38 found, 37 fixed. One page per finding, with how it was found and proven: [`security/`](security/README.md). Still owed as defence in depth: a down-scoped upload credential (A33), and an outbox for events published while the broker is down (A21).
 
 ## Follow-up fault audit (2026-11-08)
 
