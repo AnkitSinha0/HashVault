@@ -15,7 +15,6 @@ const (
 	CtxEmail  = "email"
 )
 
-
 // RequireAuth validates the Bearer token and injects userID + email into the
 // gin context. Returns 401 if the token is missing, malformed, or expired.
 func RequireAuth(jwtManager *appjwt.Manager) gin.HandlerFunc {

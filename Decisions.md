@@ -176,6 +176,26 @@ Why: There was no way to list files (retro A23). `GET /files` returns pages orde
 Alternative considered: `LIMIT/OFFSET` — simpler, but shifts under concurrent changes and scans every skipped row. Returning everything — unbounded responses.
 Would flip if: clients need to jump to page N (then offsets, accepting the drift), or sort by something without a unique tiebreaker.
 
+## [2026-12-23] CI is three parallel GitHub Actions jobs, and the commands live in the Makefile
+Why: Every check that "runs on every change" only ran when someone remembered (TESTING.md item 18). `.github/workflows/ci.yml` runs `lint` (gofmt, go vet, staticcheck, gosec), `vuln` (govulncheck) and `test` (build, then unit and integration tests with `-race`; GitHub's Linux runners have Docker and gcc) on pushes to `main`, pull requests, a weekly schedule and manual runs. Each step calls a `make` target, so `make lint`, `make vuln` and `make test-integration` run locally exactly what CI runs. The old `make lint` called golangci-lint, which was never installed or configured.
+Alternative considered: one job, which is simpler, but a format error then waits behind the two-minute test run and hides its results. golangci-lint, which bundles all the linters, but needs a config and another pinned version, and every audit so far used staticcheck and gosec directly.
+Would flip if: more linters are wanted than the three, then golangci-lint with a committed config.
+
+## [2026-12-23] Tools and actions are pinned; actions by commit SHA
+Why: With `@latest`, a new linter release can turn `main` red without a code change. This happened while setting CI up: gosec v2.31.0 flagged a cookie (G124) in code the 2026-11-08 run had passed. Tool versions now sit in the Makefile (staticcheck v0.8.2, gosec v2.31.0, govulncheck v1.11.0) and are bumped on purpose. Actions are referenced by commit (`checkout` v7.0.1, `setup-go` v7.1.0), because a tag can be moved by whoever controls the action's repository. Go itself comes from `go.mod` through `go-version-file`.
+Alternative considered: `@latest` everywhere, which always runs the newest checks but makes red builds that aren't about the change. Major-version tags (`@v7`), the common default, which trusts the action's owner never to move them.
+Would flip if: Dependabot or Renovate is set up to propose version bumps as pull requests. The pins stay; only the bumping is automated.
+
+## [2026-12-23] Go files and shell scripts keep LF line endings in every checkout
+Why: With `core.autocrlf=true`, Windows checkouts get CRLF. `gofmt -l` then listed all 52 Go files, so it couldn't show what CI (LF, on Linux) would flag. And Linux bash kept the `\r` in values read from `security/e2e/env.sh` (a 15-character Redis password). `.gitattributes` now has `*.sh text eol=lf` and `*.go text eol=lf`. With that, the real format list was 6 files, which were formatted so CI starts green.
+Alternative considered: `core.autocrlf=input` on this machine, which fixes only this machine; `.gitattributes` applies to every clone.
+Would flip if: a Windows-only tool needed CRLF in one of these files (none does).
+
+## [2026-12-23] gosec G124 on the OAuth state cookie is suppressed with a reason, not "fixed"
+Why: gosec can't prove `Secure: h.secureCookies` is true. It is on in every environment except `development` (`main.go`), and `TestGoogleRedirect_SetsStateCookie` checks both values. Development serves plain HTTP, and the e2e probes (Python `requests`) don't send a Secure cookie over HTTP, so forcing it on would break the A13 probe. The `#nosec G124` comment says this.
+Alternative considered: `Secure: true` always, which the scanner would accept, but it breaks local plain-HTTP runs and the probes.
+Would flip if: development gets HTTPS (a local TLS proxy). Then Secure is always on and the suppression goes.
+
 ## [2026-11-08] Object keys are opaque — HMAC(S3_KEY_SECRET, checksum), not the checksum itself
 Why: The presigned upload PUT can’t forbid headers it does not sign, so a client could add `x-amz-copy-source: /hashvault/objects/{hash}` and make the store server-side-copy another user’s bytes into its own staging key, then confirm (the SHA-256 matches, because it is the real content) and download them (retro A33 — the A2 theft through the upload path). The bytes lived at a key the attacker could compute from the hash. Now the object key is `objects/{HMAC-SHA256(S3_KEY_SECRET, checksum)}`: a client that knows only a hash can’t name the object, so the copy source does not exist. Still deterministic, so identical content shares one object and dedup is unchanged.
 Alternative considered: presign with a down-scoped storage credential (PutObject on `staging/*`, no GetObject on `objects/*`) so a copy fails even if a key is guessed — the stronger, class-level fix, but it needs a separate MinIO/IAM service account and policy (infra). Server-side re-hashing at confirm — doesn’t help, the copied bytes are the real content and hash correctly. A random per-object key stored in the DB — equivalent, but loses content-addressing.

@@ -31,7 +31,7 @@ func NewOAuthHandler(oauth services.OAuthService, secureCookies bool) *OAuthHand
 // uploads files there. SameSite must be Lax, not Strict: the callback is a
 // navigation coming from Google, and Strict would withhold the cookie.
 func (h *OAuthHandler) setStateCookie(c *gin.Context, value string, maxAge int) {
-	http.SetCookie(c.Writer, &http.Cookie{
+	http.SetCookie(c.Writer, &http.Cookie{ // #nosec G124 -- Secure is on in every env but development (main.go), which serves plain HTTP; oauth_test.go covers it
 		Name:     oauthStateCookie,
 		Value:    value,
 		Path:     oauthStateCookiePath,

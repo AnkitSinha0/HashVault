@@ -1,0 +1,78 @@
+# Runs TESTING.md checks 1-4 on every push to main and every pull request.
+# The commands live in the Makefile, so `make lint`, `make vuln` and
+# `make test-integration` on your machine run exactly what CI runs.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Mondays 03:00 UTC: govulncheck learns of new advisories without any push.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+# Read-only token: nothing in this workflow writes to the repository.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Runs on main always finish,
+# so every commit on main keeps its own result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint (gofmt, vet, staticcheck, gosec)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned to a commit: a tag can be moved by its owner.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: make fmt-check
+      - name: go vet
+        run: make vet
+      - name: staticcheck
+        run: make staticcheck
+      - name: gosec
+        run: make gosec
+
+  vuln:
+    name: Known vulnerabilities (govulncheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: make vuln
+
+  test:
+    name: Tests (unit + integration, race detector)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: go build ./...
+      # The integration tag adds the Docker tests to the unit tests; testcontainers
+      # starts Postgres, Redis and RabbitMQ on the runner's Docker. -count=1 keeps a
+      # restored build cache from replaying old test results.
+      - name: Tests
+        run: make test-integration

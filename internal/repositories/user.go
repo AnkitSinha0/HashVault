@@ -25,7 +25,7 @@ type userRepo struct {
 	db *gorm.DB
 }
 
-//constuctor (constructs the ready to use object) :)
+// constuctor (constructs the ready to use object) :)
 func NewUserRepository(db *gorm.DB) UserRepository {
 	return &userRepo{db: db}
 }
