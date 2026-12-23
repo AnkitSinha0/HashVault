@@ -29,7 +29,7 @@ Status: **done** = runs today; **planned** = not built yet.
 | 15 | Load test with thresholds | k6, `go test -bench` | planned (Phase 15) | before publishing any number |
 | 16 | Differential chunker test | Go test, rapid | planned (Phase 13) | every change to `pkg/chunker` |
 | 17 | Synthetic checks against the deployed stack | the e2e probes, on a schedule | planned (Phase 11) | after every deploy, and on a schedule |
-| 18 | Run all of the above in CI | GitHub Actions | planned | every pull request |
+| 18 | Run all of the above in CI | GitHub Actions | done for 1-4 (`ci.yml`); planned for the rest | every pull request and push to `main`; weekly |
 
 Deliberately not used: deterministic simulation testing (FoundationDB, TigerBeetle, Antithesis) and Jepsen-style linearizability checking (Porcupine). Both are built for systems that run their own replication or consensus; HashVault leaves consistency to Postgres, and checks 1, 2 and 8 cover the part it owns. Toxiproxy waits until there are timeouts or circuit breakers to test (Phase 7); until then, stopping a container covers an outage. No coverage percentage targets.
 
@@ -47,7 +47,7 @@ Phases 0-4e were built and tested without these. Each is a one-time cost; after 
 
 | Order | Check | Reason |
 |---|---|---|
-| 1 | CI (18) | Every "runs on every change" item depends on someone remembering until CI exists. CLAUDE.md's build order already puts Phase 10 right after the README; the test job can land now, and the image build and push stay in Phase 10. |
+| 1 | CI (18): **done 2026-12-23** (Phase 10a) | Every "runs on every change" item depends on someone remembering until CI exists. CLAUDE.md's build order already puts Phase 10 right after the README; the test job landed as Phase 10a, and the image build and push stay in Phase 10b. |
 | 2 | Fix the download file name, with a fuzz test (9) | A real bug found on 2026-12-23 while writing this file, logged as [A38](security/findings/A38-download-filename-header.md) (details in 9). |
 | 3 | Store contract tests on real MinIO (7) | FakeStore can't behave like S3, so a bug in how the store treats a request can't fail any current test. A33 (copy-source theft) was that kind of bug, and today only `keys_test.go` checks it indirectly; this suite is also the `TestCrossTenantCopySource` case CLAUDE.md still lists as owed. |
 | 4 | Model-based dedup tests (8) | Dedup, ref counts and quota are where the high-severity findings A01-A03 and A15 were. The current tests check the cases someone thought of; this generates the sequences nobody thought of. |
@@ -139,21 +139,21 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 ## 3. Static analysis (done)
 
 ```bash
-go vet -tags integration ./...                                     # the tag makes vet read the Docker tests too
-gofmt -l .                                                         # 7 older untouched files still listed
-go run honnef.co/go/tools/cmd/staticcheck@latest ./...
-go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -exclude-dir=tmp ./...
+make lint      # fmt-check, vet, staticcheck, gosec: the same four steps as CI's lint job
 ```
-- **Pass:** no output and exit 0 from each; changed files never appear in the gofmt list.
-- **Last recorded:** staticcheck and gosec clean on 2026-11-08 (`security-audit-2026-11-08.txt`).
-- **Suppressions:** a `#nosec` needs a comment saying why.
+- **What it runs:** `gofmt -l` turned into a failure when it lists anything (`fmt-check`), `go vet`, staticcheck v0.8.2 and gosec v2.31.0, all with `-tags integration` so the Docker tests are read too. The versions are pinned in the `Makefile`; bump them on purpose.
+- **Pass:** exit 0. Every file is formatted (the last six were, on 2026-12-23), so any listed file fails.
+- **Line endings:** `.gitattributes` keeps `.go` files on LF, so `make fmt-check` on Windows reports the same as CI on Linux.
+- **Suppressions:** a `#nosec` names its rule and says why. One exists: G124 on the OAuth state cookie (`internal/handlers/oauth.go`).
+- **Runs:** in CI on every pull request and push to `main` (18).
 
 ## 4. Dependency vulnerabilities (done)
 
 ```bash
-go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+make vuln      # govulncheck v1.11.0, pinned in the Makefile
 ```
 - **Pass:** `No vulnerabilities found.`
+- **Runs:** in CI on every pull request and push to `main`, and every Monday at 03:00 UTC, because new advisories appear without any code change.
 - **What it reports:** only vulnerabilities the code actually calls. Anything reported is fixed by upgrading, never by waiting (A34 needed a toolchain bump).
 
 ## 5. Regression test seen red before each fix (done)
@@ -364,17 +364,26 @@ Testing doesn't stop at merge. Once HashVault runs on AWS:
 
 **Pass:** probes green after every deploy and on every scheduled run.
 
-## 18. Continuous integration (planned)
+## 18. Continuous integration (done for checks 1-4)
 
-A one-off check isn't enough. These run on every pull request, so a regression can't merge.
+A one-off check isn't enough. [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request, every push to `main`, every Monday at 03:00 UTC, and on demand. Three jobs run in parallel on `ubuntu-24.04`, and each step is a `make` target, so running the target locally is running the CI step:
 
-| Workflow | Runs |
+| Job (the check's name on a pull request) | Runs |
 |---|---|
-| `test.yml` | checks 1-4 (with `-race`), 7, 10 and 11, the seed corpus from 9, and the default run from 8 |
-| `e2e.yml` | check 6 against the compose services, on pull requests that touch `cmd/` or `internal/` |
-| `nightly.yml` | the long fuzz runs from 9, the long rapid runs from 8, and check 12 (mutation testing) |
+| `Lint (gofmt, vet, staticcheck, gosec)` | `make fmt-check`, `make vet`, `make staticcheck`, `make gosec` (check 3) |
+| `Known vulnerabilities (govulncheck)` | `make vuln` (check 4) |
+| `Tests (unit + integration, race detector)` | `go build ./...`, then `make test-integration`: every test, on real Postgres, Redis and RabbitMQ, with `-race` (checks 1 and 2) |
 
-A pull request merges only when every required job is green. GitHub-hosted Linux runners have Docker and gcc, so testcontainers and `-race` both work without the container workaround in 2.
+GitHub's Linux runners have Docker and gcc, so testcontainers and `-race` work without the container workaround in 2. The workflow's token is read-only, and actions are pinned by commit.
+
+**How the gate was proven (2026-12-23).** Two pull requests against `main`:
+- [Run #1](https://github.com/AnkitSinha0/HashVault/actions/runs/51288638862), branch `phase-10a-ci`: all three jobs green (lint 2m59s, govulncheck 0m39s, tests 2m29s).
+- [Run #2](https://github.com/AnkitSinha0/HashVault/actions/runs/51288716938), branch `ci-red-demo`: the same code plus one test, `TestCIRedDemo`, whose only line is `t.Fatal("deliberate failure: proves CI turns a pull request red")`. Lint and govulncheck green, Tests red. The branches differ only by that file, so the red is that test. The demo was a separate throwaway branch so the failing test could never be merged; its pull request was closed unmerged.
+- [Run #3](https://github.com/AnkitSinha0/HashVault/actions/runs/51290606745), `main` after pull request #1 merged (`bbda733`): green. That's the run the README badge shows.
+
+**Not yet:**
+- **Branch protection.** CI reports, but nothing blocks a red merge until a ruleset on `main` requires the three checks above by name.
+- **Two more workflows:** `e2e.yml` (check 6 against the compose services, on pull requests that touch `cmd/` or `internal/`) and `nightly.yml` (long fuzz and rapid runs from 8 and 9, and check 12), once those checks exist. Checks 7, 10 and 11 join `ci.yml` when they're written.
 
 ---
 

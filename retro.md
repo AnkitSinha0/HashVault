@@ -255,6 +255,35 @@
 
 ---
 
+## Phase 10a: CI, the test job (2026-12-23)
+
+**Intended:** run TESTING.md checks 1-4 on GitHub for every push to `main` and every pull request, so a red result is visible before a merge; a README badge. The Dockerfile and image push are Phase 10b.
+
+**Went well**
+- Rehearsing CI on a fresh Linux clone (inside `golang:1.26.12`) predicted GitHub exactly: green locally, then green in run #1 (lint 2m59s, govulncheck 0m39s, tests 2m29s).
+- The commands live in the Makefile, so `make lint`, `make vuln` and `make test-integration` are the CI jobs, with the same pinned versions.
+- The gate was proven, not assumed: a throwaway pull request with one failing test (run #2) went red in Tests only, with lint and govulncheck green.
+
+**Went wrong**
+- `make lint` had called `golangci-lint`, which was never installed or configured: the target never worked on this machine.
+- `gofmt -l` on Windows listed 52 of the 58 Go files, all for CRLF line endings, not formatting. `.gitattributes` (`*.go text eol=lf`) brought it to the 6 real ones, which were then formatted.
+- The local CI rehearsal printed "ALL GREEN" after staticcheck's download failed (`unexpected EOF` from the module proxy), because `make ... | grep ...` reports grep's exit code. The workflow itself never pipes.
+- I first recorded the gosec finding (G124 on the OAuth state cookie) as a new rule turning old code red. It wasn't: G124 exists since gosec v2.26.0 (April 2026), and the cookie was new code from 2026-12-21 that no gosec run had seen. Corrected in Decisions.md the same day.
+
+**Surprised us:** lint is the slowest job, slower than the integration tests, because `go run tool@version` compiles staticcheck and gosec from source on every run.
+
+**Would change:** cache the built tools, keyed on the Makefile's versions; run actionlint in CI.
+
+**Decisions that mattered most:** pinning (tools by version, actions by commit SHA); the Makefile as the one definition of each check.
+
+**Predictions I got wrong:** none to review; predictions were skipped ("skip and go").
+
+**Merged:** pull request #1 merged on GitHub as `bbda733`; run #3 on `main` green, so the README badge shows green.
+
+**Still open:** branch protection on `main` (the setting that actually blocks a red merge; GitHub reports no rules on `main` yet); `e2e.yml` and `nightly.yml` (TESTING.md item 18). Full write-up: `JIT/Phase10a.md`.
+
+---
+
 ## Fault audit index (2026-10-19)
 
 32 findings from a code read plus probes against a fresh stack on 2026-10-19; fixes verified 2026-10-21. "Evidence" says how each one was found: **run** = reproduced against the running system, **code** = found by reading only. Details are under each phase above.
